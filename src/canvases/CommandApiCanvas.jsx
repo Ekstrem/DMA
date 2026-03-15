@@ -1,0 +1,84 @@
+import { Section, Input, TextArea, DynTable } from "../components";
+
+export default function CommandApiCanvas({ data, setData }) {
+  const set = (key) => (val) => setData({ ...data, [key]: val });
+
+  return (
+    <div className="grid grid-cols-3 gap-3">
+      {/* Header row */}
+      <Section title="Контекст и версия" color="amber">
+        <div className="flex gap-2">
+          <Input
+            value={data.contextName}
+            onChange={set("contextName")}
+            placeholder="Имя контекста"
+            className="flex-1"
+          />
+          <Input value={data.version} onChange={set("version")} placeholder="v" className="w-16" />
+        </div>
+      </Section>
+      <Section title="Response DTO (единый для всех команд)" color="slate" span={2} hint="HTTP 200/400/404">
+        <TextArea value={data.responseDto} onChange={set("responseDto")} rows={4} />
+      </Section>
+
+      {/* Endpoints */}
+      <Section title="HTTP-эндпоинты" color="teal" span={3} hint="POST /api/v{N}/{context}[/{id}/{action}]">
+        <DynTable
+          columns={[
+            {
+              key: "method",
+              label: "Метод",
+              type: "select",
+              options: ["POST", "PUT", "DELETE"],
+              width: "70px",
+            },
+            { key: "uri", label: "URI", placeholder: "/api/v1/ctx" },
+            { key: "command", label: "Команда агрегата", placeholder: "MethodName" },
+            { key: "requestDto", label: "Request DTO", placeholder: "DtoName" },
+            { key: "state", label: "Состояние", placeholder: "New / Active" },
+          ]}
+          rows={data.endpoints}
+          setRows={set("endpoints")}
+          addLabel="+ Эндпоинт"
+        />
+      </Section>
+
+      {/* Bus events */}
+      <Section title="Входящие события из шины" color="emerald" span={3} hint="Команды от других сервисов">
+        <DynTable
+          columns={[
+            { key: "event", label: "Событие", placeholder: "ExternalEvent" },
+            { key: "command", label: "Команда агрегата", placeholder: "MethodName" },
+            { key: "source", label: "Источник", placeholder: "Другой сервис" },
+          ]}
+          rows={data.busEvents}
+          setRows={set("busEvents")}
+          addLabel="+ Событие"
+        />
+      </Section>
+
+      {/* Request DTOs */}
+      <Section
+        title="Request DTO"
+        color="indigo"
+        span={3}
+        hint="Из входных Value Objects команды. Плоская структура, camelCase"
+      >
+        <DynTable
+          columns={[
+            { key: "name", label: "DTO Name", placeholder: "RequestName" },
+            { key: "fields", label: "Поля (JSON-like)", placeholder: '{ "field": "type" }' },
+            {
+              key: "voCorrelation",
+              label: "Корреляция с VO",
+              placeholder: "Root.UserId, Message.Text",
+            },
+          ]}
+          rows={data.requestDtos}
+          setRows={set("requestDtos")}
+          addLabel="+ Request DTO"
+        />
+      </Section>
+    </div>
+  );
+}
