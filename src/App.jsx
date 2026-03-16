@@ -10,6 +10,7 @@ import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
 import { demoBc, demoAgg, demoCmd, demoMv, demoQuery } from "./lib/demo-data";
 import { downloadMd } from "./lib/download";
+import ApiPanel from "./components/ApiPanel";
 
 // ─── Tab definitions ────────────────────────────────────────────────
 
@@ -126,6 +127,8 @@ export default function App() {
             >
               ↓ Все 5
             </button>
+            <div className="w-px h-5 bg-slate-600" />
+            <ApiPanel bcData={bc} onLoadBc={setBc} showToast={showToast} />
           </div>
         </div>
 
