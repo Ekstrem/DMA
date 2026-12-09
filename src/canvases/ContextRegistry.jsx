@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { Section } from "../components";
-import { listCanvases } from "../lib/registry-api";
+import { listCanvases, isLiveMode } from "../lib/registry-api";
+import { registryModeLabel } from "../lib/registry-flow";
+import RegistrySettings from "./RegistrySettings";
 
 /**
  * Вкладка 0 — реестр ограниченных контекстов (выбор существующего или создание нового).
@@ -11,31 +13,33 @@ import { listCanvases } from "../lib/registry-api";
  * Карточка = designId + name + status (+ version/updatedAt). Выбор по designId, не по имени (§2.2).
  * Выбор не меняет состояние и не вызывает Start (§6.2–6.3).
  *
- * Источник данных — модуль registry-api.js: до готовности BCC Service/Gravitee — мок в форме
- * CanvasListResponse; при интеграции заменяется на реальный GET без изменения компонента.
+ * Live-режим (задан Base URL + ключ) → реальный GET через Gravitee (preview stand, только GET).
+ * Иначе — мок в форме контракта. Компонент одинаков в обоих режимах (FE-006/FE-007).
  */
 
-import { mockDocument } from "../lib/registry-api";
-
 function statusBadge(status) {
-  return (
-    <span className={`px-2 py-0.5 rounded text-xs font-medium ${
-      status === "Draft" ? "bg-amber-100 text-amber-700" :
-      status === "Published" ? "bg-emerald-100 text-emerald-700" :
-      "bg-slate-100 text-slate-600"
-    }`}>{status}</span>
-  );
+  const cls =
+    status === "Draft" ? "bg-amber-100 text-amber-700" :
+    status === "Published" ? "bg-emerald-100 text-emerald-700" :
+    status === "Deprecated" ? "bg-slate-200 text-slate-600" :
+    "bg-slate-100 text-slate-600";
+  return <span className={`px-2 py-0.5 rounded text-xs font-medium ${cls}`}>{status}</span>;
 }
 
-export default function ContextRegistry({ designId, onSelectItem, onCreate }) {
+export default function ContextRegistry({ designId, onSelectItem, onCreate, showToast }) {
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [state, setState] = useState({ status: "loading", data: null, error: null });
+  const [busyId, setBusyId] = useState(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [live, setLive] = useState(isLiveMode());
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(q), 250);
     return () => clearTimeout(t);
   }, [q]);
+
+  const reload = () => setLive(isLiveMode());
 
   useEffect(() => {
     let cancelled = false;
@@ -46,15 +50,25 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate }) {
     return () => {
       cancelled = true;
     };
-  }, [debouncedQ]);
+  }, [debouncedQ, live]);
+
+  const handleSelect = async (item) => {
+    setBusyId(item.id);
+    try {
+      await onSelectItem(item);
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const items = state.data?.items ?? [];
   const total = state.data?.total ?? 0;
+  const err = state.error;
 
   return (
     <div className="grid grid-cols-3 gap-3">
       <Section title="0. Реестр контекстов" color="amber" span={3} hint="Выбрать существующий или создать новый дизайн">
-        <div className="flex gap-2 mb-3">
+        <div className="flex gap-2 mb-3 items-center">
           <input
             className="flex-1 border border-slate-300 rounded-md px-3 py-1.5 text-sm focus:ring-2 focus:ring-amber-400 focus:outline-none"
             value={q}
@@ -67,13 +81,31 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate }) {
           >
             + Создать новый
           </button>
+          <button
+            onClick={() => setSettingsOpen(true)}
+            title="Base URL и ключ Gravitee"
+            className="px-3 py-1.5 text-sm rounded-md bg-slate-200 hover:bg-slate-300 text-slate-700 transition-colors"
+          >
+            ⚙
+          </button>
         </div>
 
-        {designId && (
-          <div className="mb-3 text-xs text-slate-500 border border-slate-200 rounded-md px-3 py-2 bg-slate-50">
-            Текущий дизайн: <span className="font-mono">{designId}</span>
-          </div>
-        )}
+        <div className="mb-3 flex items-center gap-2 text-xs">
+          {live ? (
+            <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-medium" title="Read-only preview stand через Gravitee: только GET, write заблокирован на шлюзе">
+              {registryModeLabel(true)}
+            </span>
+          ) : (
+            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 font-medium" title="Стенд не подключён: демо-данные в форме контракта">
+              {registryModeLabel(false)}
+            </span>
+          )}
+          {designId && (
+            <span className="text-slate-500">
+              Текущий дизайн: <span className="font-mono">{designId}</span>
+            </span>
+          )}
+        </div>
 
         <div className="border border-slate-200 rounded-lg overflow-hidden">
           {state.status === "loading" && (
@@ -81,11 +113,16 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate }) {
           )}
           {state.status === "error" && (
             <div className="px-4 py-3 text-sm text-red-600 text-center">
-              Ошибка загрузки реестра{state.error?.status ? ` (HTTP ${state.error.status})` : ""}: {state.error?.message}
+              {err?.status === 401 || err?.status === 403
+                ? `Нет доступа к реестру (HTTP ${err.status}): проверьте ключ в настройках ⚙`
+                : `Ошибка загрузки реестра${err?.status ? ` (HTTP ${err.status})` : ""}: ${err?.message}`}
             </div>
           )}
           {state.status === "ready" && items.length === 0 && (
-            <div className="px-4 py-3 text-sm text-slate-400 text-center">Нет сохранённых контекстов</div>
+            <div className="px-4 py-6 text-sm text-slate-400 text-center">
+              Реестр пуст — на стенде ещё нет сохранённых контекстов.
+              <div className="text-xs mt-1">Создайте новый дизайн или дождитесь загрузки Draft (MRD-002).</div>
+            </div>
           )}
           {state.status === "ready" && items.length > 0 && (
             <table className="w-full text-sm">
@@ -102,9 +139,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate }) {
                 {items.map((item) => (
                   <tr
                     key={item.designId}
-                    className={`border-t border-slate-100 hover:bg-slate-50 ${
-                      item.designId === designId ? "bg-amber-50" : ""
-                    }`}
+                    className={`border-t border-slate-100 hover:bg-slate-50 ${item.designId === designId ? "bg-amber-50" : ""}`}
                   >
                     <td className="px-3 py-2 font-medium">{item.name}</td>
                     <td className="px-3 py-2">{statusBadge(item.status)}</td>
@@ -112,10 +147,11 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate }) {
                     <td className="px-3 py-2 text-slate-400 text-xs">{item.updatedAt}</td>
                     <td className="px-3 py-2 text-right">
                       <button
-                        onClick={() => onSelectItem(item)}
-                        className="px-2 py-1 text-xs rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-700 font-medium"
+                        onClick={() => handleSelect(item)}
+                        disabled={busyId === item.id}
+                        className="px-2 py-1 text-xs rounded bg-indigo-100 hover:bg-indigo-200 disabled:bg-slate-100 disabled:text-slate-400 text-indigo-700 font-medium"
                       >
-                        Выбрать
+                        {busyId === item.id ? "Загрузка…" : "Выбрать"}
                       </button>
                     </td>
                   </tr>
@@ -126,9 +162,14 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate }) {
         </div>
 
         {state.status === "ready" && (
-          <div className="mt-2 text-xs text-slate-400 text-right">Всего: {total}</div>
+          <div className="mt-2 flex justify-between text-xs text-slate-400">
+            <span>Всего: {total}</span>
+            {live && <span>Read-only: сохранение в API недоступно до завершения FE-001</span>}
+          </div>
         )}
       </Section>
+
+      {settingsOpen && <RegistrySettings onClose={() => { setSettingsOpen(false); reload(); }} showToast={showToast} />}
     </div>
   );
 }

@@ -11,7 +11,6 @@ import { createRegistryController, INITIAL_TAB, TAB_ORDER, EXPORT_TARGET } from 
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
 import { downloadMd } from "./lib/download";
-import ApiPanel from "./components/ApiPanel";
 
 // ─── Tab definitions (порядок — канон: 4 = Query API, 5 = MV) ──────
 
@@ -126,8 +125,8 @@ export default function App() {
             >
               ↓ Все 5
             </button>
-            <div className="w-px h-5 bg-slate-600" />
-            <ApiPanel bcData={bc} onLoadBc={setBc} showToast={showToast} />
+            {/* ApiPanel (sectional-клиент bc-api.js → localhost:5000, POST) не монтируется в read-only preview:
+                write-путь заблокирован на шлюзе (preview-slice-bcc.md). Полное удаление клиента — FE-001. */}
           </div>
         </div>
 
@@ -177,6 +176,7 @@ export default function App() {
             designId={designId}
             onSelectItem={registry.selectItem}
             onCreate={registry.create}
+            showToast={showToast}
           />
         )}
         {tab === "bc" && <BoundedContextCanvas data={bc} setData={setBc} />}

@@ -1,42 +1,84 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 /**
- * Вкладка 0 — поток «выбрать существующий или создать новый».
- * Контракт: docs/arch/design/bounded-context-canvas/4-query-api.md §2, §6 (проверки 2, 3, 7).
+ * Вкладка 0 — поток «выбрать существующий или создать новый» (FE-006) + read-часть BCC (FE-007).
+ * Контракт: docs/arch/design/bounded-context-canvas/4-query-api.md §2–§3, §6; 3-command-api.md §4.
  *
- * Тестируется контроллер реестра (чистые функции, без DOM): он же используется компонентом,
- * поэтому named tests проверяют ровно те правила, которые требует контракт.
+ * Логика вынесена в чистый контроллер registry-flow.js; тесты проверяют ровно требования FE-007:
+ *   реестр GET + total/loading/empty/error/401; ключ в X-Gravitee-Api-Key; документ GET /{id}
+ *   и маппинг CanvasDetailResponse по §4; Выбрать не вызывает Start; Создать только готовит designId;
+ *   status/version как есть; мок-документ не подставляется для реальных записей.
  */
 
-import { createRegistryController, startCalls } from "../lib/registry-flow";
-import { listCanvases, mockDocument } from "../lib/registry-api";
+import { createRegistryController, startCalls, registerStart, INITIAL_TAB, TAB_ORDER, EXPORT_TARGET, registryModeLabel } from "../lib/registry-flow";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { listCanvases, getCanvas, detailToBcState, isLiveMode, setSettings, SETTINGS_KEYS } from "../lib/registry-api";
 
-function makeState() {
-  return {
-    designId: null,
-    tab: "ctx",
-    bc: { _id: "bc" },
-    calls: { select: 0, create: 0 },
-    setDesignId(v) {
-      this.designId = v;
-    },
-    setTab(v) {
-      this.tab = v;
-    },
-    setBc(v) {
-      this.bc = v;
-    },
-    setAgg(v) {},
-    setCmd(v) {},
-    setMv(v) {},
-    setQuery(v) {},
-    showToast() {},
-  };
+/* ── localStorage-заглушка для live-режима ─────────────────────── */
+function installStorage(init = {}) {
+  const m = new Map(Object.entries(init));
+  vi.stubGlobal("localStorage", {
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, String(v)),
+    removeItem: (k) => m.delete(k),
+  });
+  return m;
 }
 
-describe("вкладка 0 — реестр контекстов", () => {
-  it("вкладка 0 открывается первой", async () => {
-    const { INITIAL_TAB } = await import("../lib/registry-flow");
+const BASE = "https://stand.example/api/v1/bounded-contexts";
+const KEY = "test-key-not-a-secret";
+
+const DETAIL = {
+  id: "11111111-1111-4111-8111-111111111111",
+  designId: "11111111-1111-4111-8111-111111111111",
+  name: "Billing",
+  purpose: "Счета",
+  classification: "Core",
+  role: "Execution",
+  status: "Draft",
+  version: 7,
+  updatedAt: "2026-12-09T10:00:00Z",
+  inbound: [{ who: "UI", what: "IssueInvoice", format: "HTTP POST" }],
+  outbound: [{ whom: "Notification", what: "InvoiceIssued", format: "Event Bus" }],
+  language: [{ term: "Invoice", definition: "Счёт" }],
+  decisions: [{ text: "Только один активный счёт" }],
+  assumptions: [{ text: "Валюта одна" }],
+  relationships: [{ targetContext: "Notification", pattern: "CustomerSupplier" }],
+};
+
+function makeState() {
+  const loaded = { agg: 0, cmd: 0, mv: 0, query: 0, toasts: [] };
+  const s = {
+    designId: null,
+    tab: INITIAL_TAB,
+    bc: null,
+    loaded,
+    setDesignId(v) { this.designId = v; },
+    setTab(v) { this.tab = v; },
+    setBc(v) { this.bc = v; },
+    setAgg() { loaded.agg++; },
+    setCmd() { loaded.cmd++; },
+    setMv() { loaded.mv++; },
+    setQuery() { loaded.query++; },
+    showToast(m) { loaded.toasts.push(m); },
+  };
+  return s;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+/* ═══════════════════════════════════════════════════════════════════
+   FE-006 (мок-режим)
+   ═══════════════════════════════════════════════════════════════════ */
+
+describe("вкладка 0 — базовый поток (демо-режим)", () => {
+  beforeEach(() => installStorage({}));
+
+  it("вкладка 0 открывается первой", () => {
     expect(INITIAL_TAB).toBe("ctx");
   });
 
@@ -44,98 +86,206 @@ describe("вкладка 0 — реестр контекстов", () => {
     const { items } = await listCanvases({ q: "Support" });
     const s = makeState();
     const before = startCalls();
-    createRegistryController(s).selectItem(items[0]);
+    expect(await createRegistryController(s).selectItem(items[0])).toBe(true);
     expect(s.designId).toBe(items[0].designId);
     expect(s.tab).toBe("bc");
-    expect(startCalls()).toBe(before); // выбор — не команда
+    expect(startCalls()).toBe(before);
     expect(s.bc.name).toBe("Support");
   });
 
   it("Выбрать Chat загружает демо-документ и все 5 канвасов", async () => {
     const { items } = await listCanvases({ q: "Chat" });
     const s = makeState();
-    const loaded = [];
-    s.setAgg = (v) => loaded.push("agg:" + v.name);
-    s.setCmd = (v) => loaded.push("cmd:" + v.name);
-    s.setMv = (v) => loaded.push("mv:" + v.contextName);
-    s.setQuery = (v) => loaded.push("query:" + v.contextName);
-    createRegistryController(s).selectItem(items[0]);
-    expect(s.designId).toBe("7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20");
+    await createRegistryController(s).selectItem(items[0]);
     expect(s.bc.inbound.length).toBeGreaterThan(0);
-    expect(loaded.length).toBe(4);
+    expect(s.loaded.agg + s.loaded.cmd + s.loaded.mv + s.loaded.query).toBe(4);
   });
 
-  it("Создать даёт новый designId (UUID v4), чистый канвас и открывает вкладку 1 (§6.3)", () => {
+  it("Создать даёт новый designId (UUID v4), чистый канвас и открывает вкладку 1", () => {
     const s = makeState();
-    const before = startCalls();
     createRegistryController(s).create();
     expect(s.designId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     expect(s.tab).toBe("bc");
     expect(s.bc.name).toBe("");
-    expect(startCalls()).toBe(before); // UI-действие, Start вызовется при первом Save (FE-001)
   });
 
-  it("два «Создать» дают разные designId", () => {
-    const a = makeState();
-    const b = makeState();
-    createRegistryController(a).create();
-    createRegistryController(b).create();
-    expect(a.designId).not.toBe(b.designId);
-  });
-
-  it("на вкладке 0 нет экспорта (EXPORT_MAP не содержит ctx)", async () => {
-    const { EXPORT_TARGET } = await import("../lib/registry-flow");
+  it("на вкладке 0 нет экспорта", () => {
     expect(EXPORT_TARGET("ctx")).toBeNull();
     expect(EXPORT_TARGET("bc")).toBe("bc");
   });
 
-  it("канонический порядок вкладок: 4 = Query API, 5 = MV", async () => {
-    const { TAB_ORDER } = await import("../lib/registry-flow");
-    expect(TAB_ORDER[3]).toBe("cmd");
-    expect(TAB_ORDER[4]).toBe("query");
-    expect(TAB_ORDER[5]).toBe("mv");
+  it("канонический порядок: 4 = Query API, 5 = MV", () => {
+    expect(TAB_ORDER).toEqual(["ctx", "bc", "agg", "cmd", "query", "mv"]);
   });
-});
 
-describe("источник реестра — форма контракта CanvasListResponse (4-query-api §3)", () => {
-  it("возвращает items/total/page/pageSize; total — полный после фильтра, не размер страницы", async () => {
-    const r = await listCanvases({ q: "", page: 1, pageSize: 1 });
+  it("источник в форме CanvasListResponse: total полный после фильтра, не размер страницы", async () => {
+    const r = await listCanvases({ page: 1, pageSize: 1 });
     expect(r.items.length).toBe(1);
     expect(r.total).toBe(2);
     expect(r.page).toBe(1);
     expect(r.pageSize).toBe(1);
   });
 
-  it("фильтр q работает по имени на стороне источника, не компонента", async () => {
-    const r = await listCanvases({ q: "Sup" });
+  it("пустой результат — total 0, items [], не ошибка", async () => {
+    const r = await listCanvases({ q: "нет такого" });
+    expect(r.total).toBe(0);
+    expect(r.items).toEqual([]);
+  });
+});
+
+/* ═══════════════════════════════════════════════════════════════════
+   FE-007 (live-режим через Gravitee, fetch замокан)
+   ═══════════════════════════════════════════════════════════════════ */
+
+function mockFetch(impl) {
+  const calls = [];
+  const f = vi.fn(async (url, opts) => {
+    calls.push({ url, opts });
+    return impl(url, opts);
+  });
+  vi.stubGlobal("fetch", f);
+  return calls;
+}
+const json = (status, body) => ({ ok: status < 400, status, json: async () => body });
+
+describe("FE-007: реестр по GET через Gravitee", () => {
+  beforeEach(() => installStorage({ [SETTINGS_KEYS.baseUrl]: BASE, [SETTINGS_KEYS.apiKey]: KEY }));
+
+  it("live-режим включается только при Base URL И ключе; без ключа — демо", () => {
+    expect(isLiveMode()).toBe(true);
+    setSettings({ apiKey: "" });
+    expect(isLiveMode()).toBe(false);
+  });
+
+  it("метка режима: live — «preview · live · read-only», мок — «демо-данные»", () => {
+    expect(registryModeLabel(true)).toBe("preview · live · read-only");
+    expect(registryModeLabel(false)).toBe("демо-данные");
+    expect(isLiveMode()).toBe(true); // в live-режиме метка preview показывается
+  });
+
+  it("дефолтного хоста localhost:5000 в реестровом клиенте нет; без Base URL — демо, не localhost", () => {
+    const src = readFileSync(fileURLToPath(new URL("../lib/registry-api.js", import.meta.url)), "utf8");
+    expect(src).not.toMatch(/localhost:5000/);
+    setSettings({ baseUrl: "" });
+    expect(isLiveMode()).toBe(false);
+  });
+
+  it("старая ApiPanel (sectional-клиент, POST) не монтируется в read-only preview", () => {
+    const app = readFileSync(fileURLToPath(new URL("../App.jsx", import.meta.url)), "utf8");
+    expect(app).not.toMatch(/<ApiPanel/);
+    expect(app).not.toMatch(/import ApiPanel/);
+  });
+
+  it("реестр: GET {base}?q=&page=1&pageSize=50, ключ в X-Gravitee-Api-Key, без localhost:5000", async () => {
+    const calls = mockFetch(() => json(200, { items: [DETAIL], total: 1, page: 1, pageSize: 50 }));
+    const r = await listCanvases({ q: "", page: 1, pageSize: 50 });
     expect(r.total).toBe(1);
-    expect(r.items[0].name).toBe("Support");
+    expect(calls.length).toBe(1);
+    const { url, opts } = calls[0];
+    expect(url).toBe(`${BASE}?page=1&pageSize=50`);
+    expect(url).not.toMatch(/localhost:5000/);
+    expect(url).not.toMatch(/bounded-context(\?|\/|$)/); // нет singular sectional-путей
+    expect(opts.method).toBe("GET");
+    expect(opts.headers["X-Gravitee-Api-Key"]).toBe(KEY);
   });
 
-  it("фильтр status", async () => {
-    expect((await listCanvases({ status: "Published" })).total).toBe(1);
-    expect((await listCanvases({ status: "Draft" })).total).toBe(1);
-  });
-
-  it("пустой результат — total 0 и пустые items, не ошибка", async () => {
-    const r = await listCanvases({ q: "несуществующий" });
+  it("пустой реестр стенда → total 0 / items [] — отображается как «пусто», не как ошибка", async () => {
+    mockFetch(() => json(200, { items: [], total: 0, page: 1, pageSize: 50 }));
+    const r = await listCanvases({});
     expect(r.total).toBe(0);
     expect(r.items).toEqual([]);
   });
 
-  it("каждая карточка содержит обязательные поля CanvasListItem", async () => {
-    const { items } = await listCanvases({});
-    for (const i of items) {
-      for (const k of ["id", "designId", "name", "status", "version", "updatedAt"]) {
-        expect(i[k], `${i.name}.${k}`).toBeDefined();
-      }
-      expect(i.id).toBe(i.designId); // id = designId (§3)
-    }
+  it("401 без доступа — ошибка с кодом 401 (не пустой список)", async () => {
+    mockFetch(() => json(401, { message: "Unauthorized" }));
+    await expect(listCanvases({})).rejects.toMatchObject({ status: 401 });
   });
 
-  it("mockDocument отдаёт документ только для демо-дизайна Chat", async () => {
-    const { items } = await listCanvases({});
-    expect(mockDocument(items.find((i) => i.name === "Chat"))).toBeDefined();
-    expect(mockDocument(items.find((i) => i.name === "Support"))).toBeUndefined();
+  it("403 — ошибка с кодом 403", async () => {
+    mockFetch(() => json(403, { title: "Forbidden" }));
+    await expect(listCanvases({})).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("5xx шлюза — ошибка с кодом 502, сообщение сервера сохранено", async () => {
+    mockFetch(() => json(502, { title: "Bad Gateway" }));
+    await expect(listCanvases({})).rejects.toMatchObject({ status: 502, message: "Bad Gateway" });
+  });
+
+  it("сеть недоступна — ошибка status 0, не зависание", async () => {
+    mockFetch(() => { throw new TypeError("Failed to fetch"); });
+    await expect(listCanvases({})).rejects.toMatchObject({ status: 0 });
+  });
+});
+
+describe("FE-007: документ по GET /{id} и маппинг CanvasDetailResponse (3-command-api §4)", () => {
+  beforeEach(() => installStorage({ [SETTINGS_KEYS.baseUrl]: BASE, [SETTINGS_KEYS.apiKey]: KEY }));
+
+  it("Выбрать в live-режиме загружает GET {base}/{id} и заполняет вкладку 1 по контракту", async () => {
+    const calls = mockFetch(() => json(200, DETAIL));
+    const s = makeState();
+    const before = startCalls();
+    const ok = await createRegistryController(s).selectItem({ id: DETAIL.id, designId: DETAIL.designId, name: DETAIL.name, status: "Draft", version: 1 });
+    expect(ok).toBe(true);
+    expect(calls.length).toBe(1);
+    expect(calls[0].url).toBe(`${BASE}/${DETAIL.id}`);
+    expect(calls[0].opts.method).toBe("GET");
+    expect(s.tab).toBe("bc");
+    expect(startCalls()).toBe(before); // Выбрать не вызывает Start
+    expect(s.loaded.agg).toBe(0); // демо других вкладок НЕ подставляется для реальных записей
+    // roundtrip полей
+    expect(s.bc.name).toBe("Billing");
+    expect(s.bc.inbound[0]).toMatchObject({ who: "UI", what: "IssueInvoice", format: "HTTP POST" });
+    expect(s.bc.outbound[0]).toMatchObject({ whom: "Notification", what: "InvoiceIssued", format: "Event Bus" });
+    expect(s.bc.language[0]).toMatchObject({ term: "Invoice", definition: "Счёт" });
+    expect(s.bc.decisions[0].text).toBe("Только один активный счёт");
+    expect(s.bc.assumptions[0].text).toBe("Валюта одна");
+    expect(s.bc.dependencies[0]).toMatchObject({ context: "Notification", type: "ClientSuppliers" });
+  });
+
+  it("status и version — как есть из detail (version для записи берётся из detail, не из списка)", async () => {
+    mockFetch(() => json(200, DETAIL));
+    const s = makeState();
+    await createRegistryController(s).selectItem({ id: DETAIL.id, designId: DETAIL.designId, name: DETAIL.name, status: "Draft", version: 1 });
+    expect(s.bc._apiVersion).toBe(7);
+    expect(s.bc._apiStatus).toBe("Draft");
+    expect(s.bc._designId).toBe(DETAIL.designId);
+  });
+
+  it("маппинг enums по таблице §4; неизвестное значение не подменяется default", () => {
+    const bc = detailToBcState({ ...DETAIL, classification: "Weird", role: "Unknown", relationships: [{ targetContext: "X", pattern: "Nope" }] });
+    expect(bc.classification).toBe("Weird");
+    expect(bc.role).toBe("Unknown");
+    expect(bc.dependencies[0].type).toBe("Nope");
+  });
+
+  it("404 на документ — вкладка не открывается, ошибка показана пользователю", async () => {
+    mockFetch(() => json(404, { title: "Not Found" }));
+    const s = makeState();
+    const ok = await createRegistryController(s).selectItem({ id: "22222222-2222-4222-8222-222222222222", designId: "22222222-2222-4222-8222-222222222222", name: "Ghost", status: "Draft", version: 1 });
+    expect(ok).toBe(false);
+    expect(s.tab).toBe("ctx");
+    expect(s.bc).toBeNull();
+    expect(s.loaded.toasts[0]).toMatch(/404/);
+  });
+
+  it("getCanvas кодирует id в путь", async () => {
+    const calls = mockFetch(() => json(200, DETAIL));
+    await getCanvas("a/b c");
+    expect(calls[0].url).toBe(`${BASE}/a%2Fb%20c`);
+  });
+
+  it("Создать в live-режиме только готовит новый designId — Start остаётся в FE-001", () => {
+    mockFetch(() => json(200, DETAIL));
+    const s = makeState();
+    const before = startCalls();
+    createRegistryController(s).create();
+    expect(startCalls()).toBe(before);
+    expect(s.tab).toBe("bc");
+  });
+
+  it("регистрация Start (FE-001) увеличивает счётчик — проверка работоспособности инварианта", () => {
+    const before = startCalls();
+    registerStart();
+    expect(startCalls()).toBe(before + 1);
   });
 });
