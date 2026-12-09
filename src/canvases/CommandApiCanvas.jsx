@@ -29,7 +29,8 @@ export default function CommandApiCanvas({ data, setData }) {
               key: "method",
               label: "Метод",
               type: "select",
-              options: ["POST", "PUT", "DELETE"],
+              // Контракт Command API (3-command-api §4, §8.2): только POST; PUT/DELETE не предлагаются как канон
+              options: ["POST"],
               width: "70px",
             },
             { key: "uri", label: "URI", placeholder: "/api/v1/ctx" },
