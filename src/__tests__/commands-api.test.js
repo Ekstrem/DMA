@@ -213,7 +213,7 @@ describe("К6: коды ошибок различимы; write недоступ�
 describe("К7: мок в форме контракта — независимые хранилища и прямой доступ к командам", () => {
   it("createMockCommandStore даёт изолированное хранилище", () => {
     const s = createMockCommandStore();
-    expect(s.canvases.size).toBe(0);
+    expect(s.docs.size).toBe(0);
     expect(s.correlations.size).toBe(0);
   });
 
