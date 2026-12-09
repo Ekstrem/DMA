@@ -70,6 +70,28 @@ export function viewKeyOf(view) {
 
 const COLUMN_FIELDS = ["column", "dbType", "source", "queryDto"];
 
+/** Структурированный индекс — ТОЛЬКО для явного префикса legacy-нотации (вердикт @AR 3bc1a7dd / fd65000). */
+const INDEX_PREFIXES = [["PK:", "PrimaryKey"], ["UNIQUE:", "Unique"]];
+
+/**
+ * «PK: id» → { name: PK_<tableName>, kind: PrimaryKey, columns: [...] };
+ * «UNIQUE: uq_name: col1, col2» → { name: uq_name, kind: Unique, columns: [...] }.
+ * Имя без явного `<name>:` — по примеру схемы @AR: `<ПРЕФИКС>_<tableName>`. Без явного префикса → null (вид не выдумывается).
+ */
+export function indexDefinitionOf(text, tableName = "") {
+  const t = String(text ?? "").trim();
+  for (const [prefix, kind] of INDEX_PREFIXES) {
+    if (t.toUpperCase().startsWith(prefix)) {
+      const rest = t.slice(prefix.length).trim();
+      const explicit = rest.match(/^([A-Za-z_][\w]*)\s*:\s*(.+)$/);
+      const name = explicit ? explicit[1] : `${prefix.replace(":", "")}_${tableName}`;
+      const cols = explicit ? explicit[2] : rest;
+      return { name, kind, columns: cols.split(",").map((c) => c.trim()).filter(Boolean) };
+    }
+  }
+  return null;
+}
+
 /** View формы → viewDefinition схемы; свободный/частичный текст → sourceFields (вне canonical). */
 export function viewToDefinition(view) {
   const def = {
@@ -82,6 +104,12 @@ export function viewToDefinition(view) {
     projections: [],
     indexes: (view.indexes || []).map((i) => i.text).filter((t) => t.trim()),
   };
+  // Структурированные определения — только для явных префиксов PK:/UNIQUE:; текст остаётся в indexes[].
+  // Подтверждённые человеком indexDefinitions (FE-010) имеют приоритет и не теряются при Save.
+  const confirmed = Array.isArray(view._indexDefinitions) ? view._indexDefinitions : [];
+  const indexDefinitions = confirmed.length ? confirmed : def.indexes.map((t) => indexDefinitionOf(t, view.tableName)).filter(Boolean);
+  if (indexDefinitions.length) def.indexDefinitions = indexDefinitions;
+  if (view._queryContract) def.queryContract = view._queryContract; // не выдумывается: только если заполнено человеком
   const source = [];
   for (const c of view.columns || []) {
     if (isBlankRow(c)) continue;
@@ -151,6 +179,10 @@ export function detailToMvState(d) {
         ],
         projections: (v.projections || []).map((p) => ({ _id: uid(), event: p.event ?? "", action: p.action ?? "", affected: affectedByEvent[`${p.event}#${p.action}`] ?? (p.affected || []).join(", ") })),
         indexes: (v.indexes || []).map((t) => ({ _id: uid(), text: t })),
+        // Подтверждённые человеком структуры (FE-010 — редактор): сохраняются при roundtrip без потерь,
+        // клиент их не выдумывает; Publish MV из DMA без них невозможен
+        _queryContract: v.queryContract ?? null,
+        _indexDefinitions: v.indexDefinitions ?? [],
       };
     }),
   };
@@ -232,8 +264,37 @@ const ENGINE_CFG = {
   },
   // Draft: идентичность существующих Views не меняется молча (§3) — rename/удаление → 400 (замечание @AR 74dd1bc0)
   validateDraft: (next, existing) => validateViewIdentity(next.views, existing),
-  validatePublish: (d) => validateViews(d.views),
+  // Publish — полный документ (вердикты @AR 3bc1a7dd, 1c7b88a6 / 85fadfb; test-acceptance §3.5):
+  //  1) identity-индекс (PrimaryKey/Unique) для каждой View; 2) queryContract обязателен (без объявленного scope
+  //  достаточность индексов недоказуема); 3) каждый filter/sort покрыт indexDefinitions.
+  // Draft без этого проходит Start/SaveDraft; legacy-дизайны остаются Draft до заполнения человеком (FE-010).
+  validatePublish: (d) => [
+    ...validateViews(d.views),
+    ...(d.views || []).flatMap((v) => publishReasons(v)),
+  ],
 };
+
+/** Причины отказа Publish для одной View — по канону «Draft неполный, Publish полный». */
+export function publishReasons(v) {
+  const reasons = [];
+  const defs = v.indexDefinitions || [];
+  if (!defs.some((i) => i.kind === "PrimaryKey" || i.kind === "Unique")) {
+    reasons.push(`view '${v.viewKey}' requires a PK or UNIQUE index to publish`);
+  }
+  const qc = v.queryContract;
+  if (!qc || !qc.filters || !qc.sort || !qc.pagination) {
+    reasons.push(`view '${v.viewKey}' requires queryContract (filters, sort, pagination) to publish: index sufficiency is unprovable without a declared scope`);
+    return reasons;
+  }
+  const indexed = (col) => defs.some((i) => (i.columns || []).includes(col));
+  for (const f of qc.filters || []) {
+    if (!indexed(f.column)) reasons.push(`view '${v.viewKey}' filter on '${f.column}' is not covered by any indexDefinition`);
+  }
+  for (const s of qc.sort || []) {
+    if (!indexed(s.column)) reasons.push(`view '${v.viewKey}' sort by '${s.column}' is not covered by any indexDefinition`);
+  }
+  return reasons;
+}
 
 let store = null;
 let engine = null;
@@ -358,8 +419,15 @@ export async function executeMvCommand(kind, mv, { designId, writeEnabled = true
   const stored = store.docs.get(response[engine.idField]);
   const storedViews = (stored?.views || []).map((v) => ({ viewKey: v.viewKey, tableName: v.tableName, type: v.type }));
   const views = (next.views || []).map((v) => {
-    const assigned = storedViews.find((s) => s.viewKey === v._viewKey)?.viewKey ?? storedViews.find((s) => s.tableName === v.tableName)?.viewKey;
-    return assigned ? { ...v, _viewKey: assigned } : v;
+    const sv = stored?.views?.find((s) => s.viewKey === v._viewKey) ?? stored?.views?.find((s) => s.tableName === v.tableName);
+    if (!sv) return v;
+    return {
+      ...v,
+      _viewKey: sv.viewKey,
+      // подтверждённые человеком структуры из документа — чтобы форма знала, что уже заполнено (FE-010)
+      _queryContract: sv.queryContract ?? v._queryContract ?? null,
+      _indexDefinitions: sv.indexDefinitions ?? v._indexDefinitions ?? [],
+    };
   });
   return { next: { ...next, _storedViews: storedViews, views }, response };
 }
