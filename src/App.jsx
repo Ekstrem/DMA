@@ -9,7 +9,7 @@ import {
 import ContextRegistry, { mockDocument } from "./canvases/ContextRegistry";
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
-import { demoBc, demoAgg, demoCmd, demoMv, demoQuery } from "./lib/demo-data";
+import { demoAgg, demoCmd, demoMv, demoQuery } from "./lib/demo-data";
 import { downloadMd } from "./lib/download";
 import ApiPanel from "./components/ApiPanel";
 
@@ -55,11 +55,20 @@ export default function App() {
   // Map tab → state for export
   const stateMap = { bc, agg, cmd, mv, query };
 
-  /* Реестр: выбрать существующий контекст по designId (без Start) */
+  /* Реестр: выбрать существующий контекст по designId (без Start).
+     Демо-дизайн Chat загружает все 5 канвасов (замена кнопки «Демо», решение владельца 2026-12-09). */
   const handleSelectContext = (item) => {
     setDesignId(item.designId);
     const doc = mockDocument(item);
-    setBc(doc ? { ...doc } : { ...initBC(), name: item.name });
+    if (doc) {
+      setBc({ ...doc });
+      setAgg(demoAgg());
+      setCmd(demoCmd());
+      setMv(demoMv());
+      setQuery(demoQuery());
+    } else {
+      setBc({ ...initBC(), name: item.name });
+    }
     setTab("bc");
     showToast(`Выбран дизайн: ${item.name} (${item.status})`);
   };
@@ -86,15 +95,6 @@ export default function App() {
       setTimeout(() => downloadMd(file, fn(stateMap[key])), i * 120);
     });
     showToast("✓ Все 5 файлов скачаны");
-  };
-
-  const handleLoadDemo = () => {
-    setBc(demoBc());
-    setAgg(demoAgg());
-    setCmd(demoCmd());
-    setMv(demoMv());
-    setQuery(demoQuery());
-    showToast("✓ Демо-данные Chat загружены");
   };
 
   const handleReset = () => {
@@ -124,13 +124,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={handleLoadDemo}
-              className="px-3 py-1.5 text-xs bg-slate-700 hover:bg-slate-600 rounded-md
-                text-slate-200 transition-colors"
-            >
-              ⚡ Демо (Chat)
-            </button>
             <button
               onClick={handleReset}
               className="px-3 py-1.5 text-xs bg-slate-700 hover:bg-slate-600 rounded-md
