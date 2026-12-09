@@ -12,8 +12,8 @@
  *   docs/arch/schemas/aggregate-design-canvas.schema.json — формы элементов
  *
  * Идентичность: designId (от BCC) + aggregateKey; aggregateDesignId — id документа ({id}).
- * Маппинг initAgg() ↔ API по §4. Не выдумываем структуру: props → sourceProps (attributes[] не заполняем),
- * policies: text → см. POLICY_MAPPING (вопрос @AR 677e415b; до вердикта — sourceText, condition/action не заполняются).
+ * Маппинг initAgg() ↔ API по §4. Не выдумываем структуру: props → sourceProps (attributes[] не заполняем, вердикт @AR e470a14a),
+ * policies: text → sourceText, condition/action не заполняются (разбивку подтверждает пользователь в форме).
  * Lifecycle/concurrency — command-engine.js. Этап 1: транспорт моковый; этап 2 — Gravitee после DO-003 + SHA MRD-003.
  */
 
@@ -48,10 +48,10 @@ function boolToYesNo(b) {
 }
 
 /**
- * Как клиент передаёт policies[].text, для которого в схеме требуется condition+action.
- * 'sourceText' (по умолчанию, до вердикта @AR 677e415b): text → sourceText, condition/action не заполняются —
- * сервер отвечает 400 по required схемы, что честно показывает неразобранную политику, а не выдуманную структуру.
- * 'split' — если @AR разрешит: первая половина по '→' / 'то' как условие — НЕ используется без явного вердикта.
+ * Как клиент передаёт policies[].text — вердикт @AR e470a14a (ADC 3-command-api §4, a3769a3):
+ * 'sourceText': text → sourceText; condition/action НЕ заполняются (клиент не выдумывает разбивку —
+ * её подтверждает пользователь в форме; Publish с неразрешённой политикой → 400). Дублировать текст
+ * в оба поля запрещено (ложные данные). Пустой text → строка политики не отправляется.
  */
 export const POLICY_MAPPING = "sourceText";
 
@@ -68,9 +68,7 @@ export function aggStateToDocument(agg) {
     })),
     transitions: (agg.transitions || []).filter((t) => !isBlankRow(t)).map((t) => ({ from: t.from, command: t.command, to: t.to })),
     invariants: (agg.invariants || []).filter((i) => !isBlankRow(i)).map((i) => ({ text: i.text })),
-    policies: (agg.policies || []).filter((p) => !isBlankRow(p)).map((p) =>
-      POLICY_MAPPING === "sourceText" ? { sourceText: p.text } : { condition: p.text, action: p.text }
-    ),
+    policies: (agg.policies || []).filter((p) => !isBlankRow(p)).map((p) => ({ sourceText: p.text })),
     commands: (agg.commands || []).filter((c) => !isBlankRow(c)).map((c) => ({ name: c.name, inputVo: splitList(c.inputVo), description: c.description })),
     events: (agg.events || []).filter((e) => !isBlankRow(e)).map((e) => ({ name: e.name, changedVo: splitList(e.changedVo), when: e.when })),
     tps: agg.tps,
