@@ -6,6 +6,7 @@ import {
   MaterializedViewsCanvas,
   QueryApiCanvas,
 } from "./canvases";
+import ContextRegistry, { mockDocument } from "./canvases/ContextRegistry";
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
 import { demoBc, demoAgg, demoCmd, demoMv, demoQuery } from "./lib/demo-data";
@@ -15,25 +16,29 @@ import ApiPanel from "./components/ApiPanel";
 // ─── Tab definitions ────────────────────────────────────────────────
 
 const TABS = [
+  { id: "ctx", label: "0. Контекст", icon: "◉" },
   { id: "bc", label: "1. BC Canvas", icon: "◆" },
   { id: "agg", label: "2. Aggregate", icon: "◈" },
   { id: "cmd", label: "3. Command API", icon: "▶" },
-  { id: "mv", label: "4. MV", icon: "◫" },
-  { id: "query", label: "5. Query API", icon: "◁" },
+  { id: "query", label: "4. Query API", icon: "◁" },
+  { id: "mv", label: "5. MV", icon: "◫" },
 ];
 
 const EXPORT_MAP = {
   bc: { fn: bcToMd, file: "1-bounded-context-canvas.md" },
   agg: { fn: aggToMd, file: "2-aggregate-design-canvas.md" },
   cmd: { fn: cmdToMd, file: "3-command-api.md" },
-  mv: { fn: mvToMd, file: "4-materialized-views.md" },
-  query: { fn: queryToMd, file: "5-query-api.md" },
+  query: { fn: queryToMd, file: "4-query-api.md" },
+  mv: { fn: mvToMd, file: "5-materialized-views.md" },
 };
 
 // ─── App ────────────────────────────────────────────────────────────
 
 export default function App() {
-  const [tab, setTab] = useState("bc");
+  const [tab, setTab] = useState("ctx");
+
+  // Общий designId пяти артефактов (инвариант клиента, контракт 3-command-api §4)
+  const [designId, setDesignId] = useState(null);
 
   const [bc, setBc] = useState(initBC);
   const [agg, setAgg] = useState(initAgg);
@@ -50,8 +55,28 @@ export default function App() {
   // Map tab → state for export
   const stateMap = { bc, agg, cmd, mv, query };
 
+  /* Реестр: выбрать существующий контекст по designId (без Start) */
+  const handleSelectContext = (item) => {
+    setDesignId(item.designId);
+    const doc = mockDocument(item);
+    setBc(doc ? { ...doc } : { ...initBC(), name: item.name });
+    setTab("bc");
+    showToast(`Выбран дизайн: ${item.name} (${item.status})`);
+  };
+
+  /* Реестр: создать новый дизайн — новый designId, чистые канвасы */
+  const handleCreateContext = () => {
+    const id = crypto.randomUUID();
+    setDesignId(id);
+    setBc(initBC());
+    setTab("bc");
+    showToast(`Новый дизайн: ${id.slice(0, 8)}…`);
+  };
+
   const handleExport = () => {
-    const { fn, file } = EXPORT_MAP[tab];
+    const entry = EXPORT_MAP[tab];
+    if (!entry) return; // вкладка 0 (реестр) не экспортируется
+    const { fn, file } = entry;
     downloadMd(file, fn(stateMap[tab]));
     showToast(`✓ ${file}`);
   };
@@ -173,6 +198,14 @@ export default function App() {
 
       {/* ─── Canvas area ──────────────────────────────────────── */}
       <main className="max-w-7xl mx-auto px-4 pb-8">
+        {tab === "ctx" && (
+          <ContextRegistry
+            designId={designId}
+            onSelectItem={handleSelectContext}
+            onCreate={handleCreateContext}
+            showToast={showToast}
+          />
+        )}
         {tab === "bc" && <BoundedContextCanvas data={bc} setData={setBc} />}
         {tab === "agg" && <AggregateCanvas data={agg} setData={setAgg} />}
         {tab === "cmd" && <CommandApiCanvas data={cmd} setData={setCmd} />}
