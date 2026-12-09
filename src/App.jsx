@@ -177,6 +177,7 @@ export default function App() {
             designId={designId}
             onSelectItem={registry.selectItem}
             onCreate={registry.create}
+            showToast={showToast}
           />
         )}
         {tab === "bc" && <BoundedContextCanvas data={bc} setData={setBc} />}
