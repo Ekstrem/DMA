@@ -32,10 +32,18 @@ Click **⚡ Демо (Chat)** to load the reference Chat project data into all 5
 | Command | Description |
 |---------|-------------|
 | `npm run dev` | Start dev server (Vite) |
+| `npm run lint` | Lint `src/` (ESLint) — only defect rules, no style rules |
 | `npm run build` | Production build → `dist/` |
 | `npm run preview` | Preview production build |
 | `npm test` | Run tests (Vitest) |
 | `npm run test:watch` | Run tests in watch mode |
+
+### Lint (FE-008)
+
+`eslint.config.js` включает только правила, ловящие реальные дефекты: неиспользуемые импорты/переменные
+(`ignoreRestSiblings` для идиомы «убрать поля»), неопределённые переменные, правила хуков
+(`react-hooks/rules-of-hooks`), fast-refresh-совместимость файлов. Стилевых правил нет —
+они не добавляются без отдельного решения. Перед коммитом: `npm run lint && npm test && npm run build`.
 
 ## Project structure
 
