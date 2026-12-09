@@ -22,7 +22,9 @@ const SERVICES = {
   mv: { fixture: "services/materialized-views-canvas/crates/materialized-views-tests/fixtures/service-openapi.json", prefix: "/api/v1/materialized-views", keyParam: "viewKey" },
 };
 
-/** Какие поля клиент обязан отправлять (из маппинг-функций) — сверяются с required SaveDraft. */
+/** Какие поля клиент обязан отправлять (из маппинг-функций) — сверяются с required Start/SaveDraft.
+ *  Канон @AR 6291201f (7e8dde2): apiVersion (SemVer) — идентичность в Start/SaveDraft Command/Query;
+ *  version (integer) — ТОЛЬКО в ответе, в запросах поля version нет; expectedVersion — в командах изменения. */
 const CLIENT_SAVES = {
   bcc: ["name"],
   adc: ["name", "createdWhen"],
@@ -121,6 +123,37 @@ describe.skipIf(!load("cmd"))("Command: вердикт ecebf749 — Draft с sou
     expect(s.properties, "SaveDraft должен принимать sourceResponseDto").toHaveProperty("sourceResponseDto");
     expect(required, "responseDto не должен быть required в Draft (вердикт)").not.toContain("responseDto");
   });
+});
+
+describe.skipIf(available.length === 0)("Канон версии @AR 6291201f (7e8dde2): apiVersion — идентичность, version — только integer в ответе", () => {
+  for (const k of ["cmd", "query"]) {
+    const requestSchemas = (o) =>
+      ["", "/{id}/draft"].map((suffix) => {
+        const p = Object.keys(o.paths).find((x) => norm(x) === `${SERVICES[k].prefix}${suffix}`);
+        const sch = o.paths[p].post.requestBody.content["application/json"].schema;
+        const name = sch["$ref"] ? sch["$ref"].split("/").pop() : null;
+        return [name, name ? o.components.schemas[name] : sch];
+      });
+
+    it(`${k}: Start и SaveDraft принимают apiVersion (SemVer) required; поля version в запросах нет`, () => {
+      const o = load(k);
+      for (const [name, s] of requestSchemas(o)) {
+        expect(s.properties, `${name}.apiVersion`).toHaveProperty("apiVersion");
+        expect(s.required || [], `${name}: apiVersion required`).toContain("apiVersion");
+        expect(s.properties, `${name}: поля version не должно быть в запросе (integer — только в ответе)`).not.toHaveProperty("version");
+      }
+    });
+
+    it(`${k}: Response содержит apiVersion (SemVer) и version (integer) — оба, с разными смыслами`, () => {
+      const o = load(k);
+      const start = o.paths[Object.keys(o.paths).find((x) => norm(x) === SERVICES[k].prefix)].post;
+      const sch = start.responses["200"].content["application/json"].schema;
+      const s = o.components.schemas[sch["$ref"].split("/").pop()];
+      expect(s.required || []).toEqual(expect.arrayContaining(["apiVersion", "version"]));
+      expect(s.properties.version.type, "version в ответе — integer (concurrency)").toBe("integer");
+      expect(JSON.stringify(s.properties.apiVersion), "apiVersion — SemVer (строка или $ref на SemVer-компонент)").toMatch(/semver|pattern|"string"/i);
+    });
+  }
 });
 
 describe.skipIf(available.length === 0)("Design↔code: path-параметры в camelCase во всех пяти сервисах", () => {
