@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import {
   aggStateToDocument, detailToAggState, executeAggCommand, saveAggregateDesign,
   listAggregateDesigns, listByDesign, getByDesignKey, getAggregateDesign, aggregateDesignMarkdown,
-  resetMockAgg, CommandError, POLICY_MAPPING,
+  resetMockAgg, POLICY_MAPPING,
 } from "../lib/agg-api";
 
 const DESIGN = "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20";
