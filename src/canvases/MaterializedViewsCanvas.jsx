@@ -1,5 +1,6 @@
 import { Section, Input, DynTable, DynList } from "../components";
 import { emptyView } from "../lib/schema";
+import QueryContractSection from "./QueryContractSection";
 
 const MV_TYPES = ["Основная", "Специализированная", "Append-only", "Агрегированная", "Убывающая"];
 const MV_ACTIONS = ["INSERT", "UPDATE", "DELETE", "UPSERT"];
@@ -147,6 +148,10 @@ export default function MaterializedViewsCanvas({ data, setData }) {
               </Section>
             </div>
           </div>
+
+          {/* Query contract + структурированные индексы (FE-010): Publish MV требует их заполненными;
+              исходные indexes[]/sourceFields выше не затрагиваются */}
+          <QueryContractSection view={view} onChange={(nextView) => set("views")(data.views.map((v, i) => (i === vi ? nextView : v)))} />
         </div>
       ))}
 
