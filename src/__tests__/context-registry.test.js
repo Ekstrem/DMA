@@ -10,7 +10,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
  *   status/version как есть; мок-документ не подставляется для реальных записей.
  */
 
-import { createRegistryController, startCalls, registerStart, INITIAL_TAB, TAB_ORDER, EXPORT_TARGET } from "../lib/registry-flow";
+import { createRegistryController, startCalls, registerStart, INITIAL_TAB, TAB_ORDER, EXPORT_TARGET, registryModeLabel } from "../lib/registry-flow";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { listCanvases, getCanvas, detailToBcState, isLiveMode, setSettings, SETTINGS_KEYS } from "../lib/registry-api";
 
 /* ── localStorage-заглушка для live-режима ─────────────────────── */
@@ -153,6 +155,25 @@ describe("FE-007: реестр по GET через Gravitee", () => {
     expect(isLiveMode()).toBe(true);
     setSettings({ apiKey: "" });
     expect(isLiveMode()).toBe(false);
+  });
+
+  it("метка режима: live — «preview · live · read-only», мок — «демо-данные»", () => {
+    expect(registryModeLabel(true)).toBe("preview · live · read-only");
+    expect(registryModeLabel(false)).toBe("демо-данные");
+    expect(isLiveMode()).toBe(true); // в live-режиме метка preview показывается
+  });
+
+  it("дефолтного хоста localhost:5000 в реестровом клиенте нет; без Base URL — демо, не localhost", () => {
+    const src = readFileSync(fileURLToPath(new URL("../lib/registry-api.js", import.meta.url)), "utf8");
+    expect(src).not.toMatch(/localhost:5000/);
+    setSettings({ baseUrl: "" });
+    expect(isLiveMode()).toBe(false);
+  });
+
+  it("старая ApiPanel (sectional-клиент, POST) не монтируется в read-only preview", () => {
+    const app = readFileSync(fileURLToPath(new URL("../App.jsx", import.meta.url)), "utf8");
+    expect(app).not.toMatch(/<ApiPanel/);
+    expect(app).not.toMatch(/import ApiPanel/);
   });
 
   it("реестр: GET {base}?q=&page=1&pageSize=50, ключ в X-Gravitee-Api-Key, без localhost:5000", async () => {

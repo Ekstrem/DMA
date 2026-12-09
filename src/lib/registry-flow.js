@@ -27,6 +27,14 @@ export function EXPORT_TARGET(tab) {
   return EXPORT_KEYS.includes(tab) ? tab : null;
 }
 
+/**
+ * Метка режима реестра на вкладке 0 (FE-007): live — «preview · live · read-only», мок — «демо-данные».
+ * Компонент и тест используют одну функцию.
+ */
+export function registryModeLabel(live) {
+  return live ? "preview · live · read-only" : "демо-данные";
+}
+
 /** Счётчик вызовов StartCanvas: выбор не должен его увеличивать. Подключается в FE-001 (Start). */
 let startCount = 0;
 export function startCalls() {

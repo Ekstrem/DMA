@@ -14,8 +14,6 @@
 
 import { demoBc } from "./demo-data";
 
-const DEFAULT_BASE = "http://localhost:5000";
-
 /** localStorage недоступен (node/тесты/SSR) → null. */
 function storageGet(key) {
   try {
@@ -31,8 +29,8 @@ export const SETTINGS_KEYS = { baseUrl: "bcApi.baseUrl", apiKey: "bcApi.apiKey" 
 
 export function getSettings() {
   return {
-    baseUrl: (storageGet(SETTINGS_KEYS.baseUrl) || DEFAULT_BASE).replace(/\/+$/, ""),
-    apiKey: storageGet(SETTINGS_KEYS.apiKey) || "",
+    baseUrl: (storageGet(SETTINGS_KEYS.baseUrl) || "").trim().replace(/\/+$/, ""),
+    apiKey: (storageGet(SETTINGS_KEYS.apiKey) || "").trim(),
   };
 }
 
@@ -41,10 +39,10 @@ export function setSettings({ baseUrl, apiKey }) {
   if (apiKey !== undefined) localStorage.setItem(SETTINGS_KEYS.apiKey, apiKey.trim());
 }
 
-/** Реальный режим: задан Base URL И ключ. Иначе — мок. */
+/** Live-режим: задан Base URL (полный, до /api/v1/bounded-contexts) И ключ. Иначе — демо-мок; дефолтного хоста нет. */
 export function isLiveMode() {
   const s = getSettings();
-  return Boolean(s.baseUrl && s.apiKey && s.baseUrl !== DEFAULT_BASE);
+  return Boolean(s.baseUrl && s.apiKey);
 }
 
 /* ── Ошибка API с кодом (401/403/404/5xx различаются по смыслу) ── */

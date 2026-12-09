@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Section } from "../components";
 import { listCanvases, isLiveMode } from "../lib/registry-api";
+import { registryModeLabel } from "../lib/registry-flow";
 import RegistrySettings from "./RegistrySettings";
 
 /**
@@ -92,11 +93,11 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
         <div className="mb-3 flex items-center gap-2 text-xs">
           {live ? (
             <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-medium" title="Read-only preview stand через Gravitee: только GET, write заблокирован на шлюзе">
-              preview · live · read-only
+              {registryModeLabel(true)}
             </span>
           ) : (
             <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 font-medium" title="Стенд не подключён: демо-данные в форме контракта">
-              демо-данные
+              {registryModeLabel(false)}
             </span>
           )}
           {designId && (
