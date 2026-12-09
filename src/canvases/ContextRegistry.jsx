@@ -1,54 +1,21 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Section } from "../components";
+import { listCanvases } from "../lib/registry-api";
 
 /**
  * Вкладка 0 — реестр ограниченных контекстов (выбор существующего или создание нового).
  *
  * Контракт read-side: Loop/docs/arch/design/bounded-context-canvas/4-query-api.md (rev 0.3):
- * карточка реестра = designId + name + status (+ version/updatedAt), total — полный.
- * До появления BCC Service/Gravitee данные моковые в форме CanvasListItem;
- * при интеграции источник заменяется на GET /api/v1/bounded-contexts без изменения UI.
+ *   GET /api/v1/bounded-contexts?designId=&status=&q=&page=&pageSize= → CanvasListResponse
+ *   { items: CanvasListItem[], total, page, pageSize }; total — полный после фильтров.
+ * Карточка = designId + name + status (+ version/updatedAt). Выбор по designId, не по имени (§2.2).
+ * Выбор не меняет состояние и не вызывает Start (§6.2–6.3).
  *
- * Мок-документы: demo Chat (designId фиксирован) и пустой черновик.
- * Выбор по designId, не по имени (контракт §2.2); name — только отображение.
+ * Источник данных — модуль registry-api.js: до готовности BCC Service/Gravitee — мок в форме
+ * CanvasListResponse; при интеграции заменяется на реальный GET без изменения компонента.
  */
 
-import { demoBc } from "../lib/demo-data";
-
-const DESIGN_ID_DEMO_CHAT = "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20"; // fixture design из 3-command-api.md §3
-const DESIGN_ID_DEMO_SUPPORT = "3f4b1c2d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"; // fixture design из 4-query-api.md §3
-
-/** Мок-реестр в форме CanvasListItem (контракт 4-query-api §3). */
-export function mockRegistry() {
-  return [
-    {
-      id: DESIGN_ID_DEMO_CHAT,
-      designId: DESIGN_ID_DEMO_CHAT,
-      name: "Chat",
-      classification: "Core",
-      role: "Execution",
-      status: "Draft",
-      version: 4,
-      updatedAt: "2026-12-08T18:04:06Z",
-    },
-    {
-      id: DESIGN_ID_DEMO_SUPPORT,
-      designId: DESIGN_ID_DEMO_SUPPORT,
-      name: "Support",
-      classification: "Supporting",
-      role: "Execution",
-      status: "Published",
-      version: 2,
-      updatedAt: "2026-12-07T10:00:00Z",
-    },
-  ];
-}
-
-/** Мок-документ по designId: demo Chat, остальные — пустой канвас с именем. */
-export function mockDocument(item) {
-  if (item.designId === DESIGN_ID_DEMO_CHAT) return demoBc();
-  return undefined;
-}
+import { mockDocument } from "../lib/registry-api";
 
 function statusBadge(status) {
   return (
@@ -56,15 +23,33 @@ function statusBadge(status) {
       status === "Draft" ? "bg-amber-100 text-amber-700" :
       status === "Published" ? "bg-emerald-100 text-emerald-700" :
       "bg-slate-100 text-slate-600"
-    }`}>{status || "Draft"}</span>
+    }`}>{status}</span>
   );
 }
 
-export default function ContextRegistry({ designId, onSelectItem, onCreate, showToast }) {
+export default function ContextRegistry({ designId, onSelectItem, onCreate }) {
   const [q, setQ] = useState("");
-  const items = mockRegistry().filter(
-    (i) => !q || i.name.toLowerCase().includes(q.toLowerCase())
-  );
+  const [debouncedQ, setDebouncedQ] = useState("");
+  const [state, setState] = useState({ status: "loading", data: null, error: null });
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedQ(q), 250);
+    return () => clearTimeout(t);
+  }, [q]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setState({ status: "loading", data: null, error: null });
+    listCanvases({ q: debouncedQ, page: 1, pageSize: 50 })
+      .then((data) => !cancelled && setState({ status: "ready", data, error: null }))
+      .catch((e) => !cancelled && setState({ status: "error", data: null, error: e }));
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedQ]);
+
+  const items = state.data?.items ?? [];
+  const total = state.data?.total ?? 0;
 
   return (
     <div className="grid grid-cols-3 gap-3">
@@ -91,9 +76,18 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
         )}
 
         <div className="border border-slate-200 rounded-lg overflow-hidden">
-          {items.length === 0 ? (
-            <div className="px-4 py-3 text-sm text-slate-400 text-center">Ничего не найдено</div>
-          ) : (
+          {state.status === "loading" && (
+            <div className="px-4 py-6 text-sm text-slate-400 text-center">Загрузка реестра…</div>
+          )}
+          {state.status === "error" && (
+            <div className="px-4 py-3 text-sm text-red-600 text-center">
+              Ошибка загрузки реестра{state.error?.status ? ` (HTTP ${state.error.status})` : ""}: {state.error?.message}
+            </div>
+          )}
+          {state.status === "ready" && items.length === 0 && (
+            <div className="px-4 py-3 text-sm text-slate-400 text-center">Нет сохранённых контекстов</div>
+          )}
+          {state.status === "ready" && items.length > 0 && (
             <table className="w-full text-sm">
               <thead className="bg-slate-50">
                 <tr>
@@ -131,10 +125,9 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
           )}
         </div>
 
-        <div className="mt-3 text-xs text-slate-400">
-          Мок-реестр до появления BCC Service через Gravitee; карточка = designId + name + status
-          по контракту 4-query-api.md. Выбор не создаёт Canvas (контракт §6).
-        </div>
+        {state.status === "ready" && (
+          <div className="mt-2 text-xs text-slate-400 text-right">Всего: {total}</div>
+        )}
       </Section>
     </div>
   );

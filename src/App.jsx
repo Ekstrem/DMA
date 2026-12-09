@@ -6,25 +6,27 @@ import {
   MaterializedViewsCanvas,
   QueryApiCanvas,
 } from "./canvases";
-import ContextRegistry, { mockDocument } from "./canvases/ContextRegistry";
+import ContextRegistry from "./canvases/ContextRegistry";
+import { createRegistryController, INITIAL_TAB, TAB_ORDER, EXPORT_TARGET } from "./lib/registry-flow";
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
-import { demoAgg, demoCmd, demoMv, demoQuery } from "./lib/demo-data";
 import { downloadMd } from "./lib/download";
 import ApiPanel from "./components/ApiPanel";
 
-// ─── Tab definitions ────────────────────────────────────────────────
+// ─── Tab definitions (порядок — канон: 4 = Query API, 5 = MV) ──────
 
-const TABS = [
-  { id: "ctx", label: "0. Контекст", icon: "◉" },
-  { id: "bc", label: "1. BC Canvas", icon: "◆" },
-  { id: "agg", label: "2. Aggregate", icon: "◈" },
-  { id: "cmd", label: "3. Command API", icon: "▶" },
-  { id: "query", label: "4. Query API", icon: "◁" },
-  { id: "mv", label: "5. MV", icon: "◫" },
-];
+const TAB_META = {
+  ctx: { label: "0. Контекст", icon: "◉" },
+  bc: { label: "1. BC Canvas", icon: "◆" },
+  agg: { label: "2. Aggregate", icon: "◈" },
+  cmd: { label: "3. Command API", icon: "▶" },
+  query: { label: "4. Query API", icon: "◁" },
+  mv: { label: "5. MV", icon: "◫" },
+};
 
-const EXPORT_MAP = {
+const TABS = TAB_ORDER.map((id) => ({ id, ...TAB_META[id] }));
+
+const EXPORT_FNS = {
   bc: { fn: bcToMd, file: "1-bounded-context-canvas.md" },
   agg: { fn: aggToMd, file: "2-aggregate-design-canvas.md" },
   cmd: { fn: cmdToMd, file: "3-command-api.md" },
@@ -35,7 +37,7 @@ const EXPORT_MAP = {
 // ─── App ────────────────────────────────────────────────────────────
 
 export default function App() {
-  const [tab, setTab] = useState("ctx");
+  const [tab, setTab] = useState(INITIAL_TAB);
 
   // Общий designId пяти артефактов (инвариант клиента, контракт 3-command-api §4)
   const [designId, setDesignId] = useState(null);
@@ -55,43 +57,22 @@ export default function App() {
   // Map tab → state for export
   const stateMap = { bc, agg, cmd, mv, query };
 
-  /* Реестр: выбрать существующий контекст по designId (без Start).
-     Демо-дизайн Chat загружает все 5 канвасов (замена кнопки «Демо», решение владельца 2026-12-09). */
-  const handleSelectContext = (item) => {
-    setDesignId(item.designId);
-    const doc = mockDocument(item);
-    if (doc) {
-      setBc({ ...doc });
-      setAgg(demoAgg());
-      setCmd(demoCmd());
-      setMv(demoMv());
-      setQuery(demoQuery());
-    } else {
-      setBc({ ...initBC(), name: item.name });
-    }
-    setTab("bc");
-    showToast(`Выбран дизайн: ${item.name} (${item.status})`);
-  };
-
-  /* Реестр: создать новый дизайн — новый designId, чистые канвасы */
-  const handleCreateContext = () => {
-    const id = crypto.randomUUID();
-    setDesignId(id);
-    setBc(initBC());
-    setTab("bc");
-    showToast(`Новый дизайн: ${id.slice(0, 8)}…`);
-  };
+  /* Реестр: логика «выбрать / создать» — в registry-flow (контракт 4-query-api §2, §6) */
+  const registry = createRegistryController({
+    designId,
+    setDesignId, setTab, setBc, setAgg, setCmd, setMv, setQuery, showToast,
+  });
 
   const handleExport = () => {
-    const entry = EXPORT_MAP[tab];
-    if (!entry) return; // вкладка 0 (реестр) не экспортируется
-    const { fn, file } = entry;
-    downloadMd(file, fn(stateMap[tab]));
+    const key = EXPORT_TARGET(tab); // вкладка 0 (реестр) не экспортируется
+    if (!key) return;
+    const { fn, file } = EXPORT_FNS[key];
+    downloadMd(file, fn(stateMap[key]));
     showToast(`✓ ${file}`);
   };
 
   const handleExportAll = () => {
-    Object.entries(EXPORT_MAP).forEach(([key, { fn, file }], i) => {
+    Object.entries(EXPORT_FNS).forEach(([key, { fn, file }], i) => {
       setTimeout(() => downloadMd(file, fn(stateMap[key])), i * 120);
     });
     showToast("✓ Все 5 файлов скачаны");
@@ -194,9 +175,8 @@ export default function App() {
         {tab === "ctx" && (
           <ContextRegistry
             designId={designId}
-            onSelectItem={handleSelectContext}
-            onCreate={handleCreateContext}
-            showToast={showToast}
+            onSelectItem={registry.selectItem}
+            onCreate={registry.create}
           />
         )}
         {tab === "bc" && <BoundedContextCanvas data={bc} setData={setBc} />}
