@@ -4,11 +4,26 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * Guard против drift клиент ↔ реальный OpenAPI сервисов (contract-first: типы сверяются с OpenAPI backend,
- * ручные копии DTO запрещены — 3-command-api §7.5). Читает fixtures из единого репо сервисов
+ * Guard против drift клиент DMA ↔ реальный OpenAPI сервисов. ИМЕНОВАННЫЙ КРИТЕРИЙ приёмки MRD-004/005
+ * (@AR af162108 → docs/arch/design/test-acceptance.md e00bcb5). Contract-first: типы сверяются с OpenAPI backend,
+ * ручные копии DTO запрещены — 3-command-api §7.5. Читает fixtures из единого репо сервисов
  * (DigiTFactory.AggregateDesignCanvas, services/<name>/crates/<tests>/fixtures) на текущем SHA.
  *
- * Если репо рядом нет — skip (не падает в среде без репо). Расхождение маршрутов/required — ошибка до живого прогона.
+ * Запуск (репозиторий сервисов рядом с DMA: ../DigiTFactory.AggregateDesignCanvas на проверяемом SHA):
+ *   cd DMA && npx vitest run src/__tests__/openapi-guard.test.js
+ * ЗЕЛЁНЫЙ = все критерии выполнены. Каждое падение — конкретный drift с именем схемы/поля; ложных нет
+ * (по состоянию на 7e8dde2/3aee27a: 30 passed / 7 failed = остаток правок @MRD по 6291201f).
+ * Если репо рядом нет — skip (не падает в среде без репо); для приёмки нужен прогон с репо.
+ *
+ * Критерии (по сервисам):
+ *  - маршруты: POST /prefix, POST /{id}/{draft|publish|revise|deprecate}, GET /{id}, markdown, versions, by-design;
+ *  - expectedVersion required в SaveDraft; reason required в Deprecate;
+ *  - клиент отправляет всё, что SaveDraft объявляет required (кроме вердикт-зависимых полей), и наоборот;
+ *  - Command: SaveDraft принимает sourceResponseDto, responseDto не required (симметрично Start — ecebf749);
+ *  - Command/Query: apiVersion (SemVer) required в Start/SaveDraft, поля version в запросах нет,
+ *    Response: apiVersion + version(integer) — канон 6291201f;
+ *  - path-параметры camelCase ({designId}, не {design_id}) во всех пяти;
+ *  - enum присутствует в OpenAPI (unknown не подменяется).
  */
 
 // src/__tests__/ → ../ = src, ../../ = DMA, ../../../ = DTF — репозитории-продукты лежат рядом с DMA
