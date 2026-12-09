@@ -7,7 +7,10 @@ import {
   QueryApiCanvas,
 } from "./canvases";
 import ContextRegistry from "./canvases/ContextRegistry";
+import CanvasActions from "./components/CanvasActions";
+import { isLiveMode } from "./lib/registry-api";
 import { createRegistryController, INITIAL_TAB, TAB_ORDER, EXPORT_TARGET } from "./lib/registry-flow";
+import { saveCanvas, executeCommand } from "./lib/commands-api";
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
 import { downloadMd } from "./lib/download";
@@ -84,6 +87,18 @@ export default function App() {
     setMv(initMV());
     setQuery(initQuery());
     showToast("Канвасы очищены");
+  };
+
+  /* Команды BCC (FE-001, 3-command-api): Start/SaveDraft/Publish/Revise/Deprecate.
+     Write заблокирован, пока включён read-only preview (FE-007: на шлюзе только GET). */
+  const writeEnabled = !isLiveMode();
+  const applyCommand = (kind, extra = {}) => async () => {
+    const { next, response } = await (kind === "save"
+      ? saveCanvas(bc, { designId, writeEnabled, ...extra })
+      : executeCommand(kind, bc, { designId, writeEnabled, ...extra }));
+    setBc(next);
+    const label = { save: next._apiVersion === 1 ? "создан" : "черновик сохранён", publish: "опубликован", revise: "возвращён в черновик", deprecate: "помечен устаревшим" }[kind];
+    showToast(`✓ Канвас ${label}: v${response.version} · ${response.status}${response.result === "WithWarnings" ? ` ⚠ ${response.reasons.join("; ")}` : ""}`);
   };
 
   return (
@@ -179,7 +194,19 @@ export default function App() {
             showToast={showToast}
           />
         )}
-        {tab === "bc" && <BoundedContextCanvas data={bc} setData={setBc} />}
+        {tab === "bc" && (
+          <>
+            <CanvasActions
+              bc={bc}
+              onSave={applyCommand("save")}
+              onPublish={applyCommand("publish")}
+              onRevise={applyCommand("revise")}
+              onDeprecate={(reason) => applyCommand("deprecate", { reason })()}
+              showToast={showToast}
+            />
+            <BoundedContextCanvas data={bc} setData={setBc} />
+          </>
+        )}
         {tab === "agg" && <AggregateCanvas data={agg} setData={setAgg} />}
         {tab === "cmd" && <CommandApiCanvas data={cmd} setData={setCmd} />}
         {tab === "mv" && <MaterializedViewsCanvas data={mv} setData={setMv} />}
