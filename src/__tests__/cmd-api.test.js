@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import {
   cmdStateToDocument, detailToCmdState, executeCmdCommand, saveCommandApi,
   listCommandApis, listCommandApisByDesign, getCommandApiByDesignVersion, getCommandApi,
-  commandApiOpenApi, commandApiMarkdown, resetMockCmd, CommandError, isSemVer, DTO_LEVEL_VO_CORRELATION, RESPONSE_DTO_MAPPING,
+  commandApiOpenApi, commandApiMarkdown, resetMockCmd, isSemVer, DTO_LEVEL_VO_CORRELATION, RESPONSE_DTO_MAPPING,
 } from "../lib/cmd-api";
 
 const DESIGN = "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20";

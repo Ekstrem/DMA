@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import {
   mvStateToDocument, viewToDefinition, detailToMvState, executeMvCommand, saveMaterializedView,
   listMaterializedViews, listByDesignMv, getByDesignViewKey, getMaterializedView,
-  materializedViewOpenApi, materializedViewMarkdown, resetMockMv, CommandError, viewKeyOf,
+  materializedViewOpenApi, materializedViewMarkdown, resetMockMv,
   AFFECTED_MAPPING, PARTIAL_COLUMN_MAPPING, VIEW_KEY_MODE, VIEW_TYPES, PROJECTION_ACTIONS,
 } from "../lib/mv-api";
 
