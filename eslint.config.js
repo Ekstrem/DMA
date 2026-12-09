@@ -63,7 +63,7 @@ export default [
   {
     // тесты: globals vitest
     files: ["src/__tests__/**/*.js"],
-    languageOptions: { globals: { ...vitestGlobals } },
+    languageOptions: { globals: { ...vitestGlobals, process: "readonly" } }, // process.stdout для live-диагностики
   },
   {
     // node-скрипты запуска тестов вне vitest

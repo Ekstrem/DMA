@@ -6,3 +6,8 @@ dist/
 .env.*
 /.claude
 .npm-cache/
+
+# live-скриншоты и bootstrap с ключом (FE-007) Ч никогда в git
+.screenshots/
+public/_bootstrap.html
+.live-detail.json
