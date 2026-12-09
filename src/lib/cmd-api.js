@@ -15,26 +15,29 @@
  * Идентичность: designId + apiVersion; commandApiId — id документа. Новая major = отдельный документ.
  * Это authoring API для Command API-документа, НЕ доменные endpoints[].
  *
- * Не выдумываем (принцип @AR e470a14a): requestDtos[].fields (JSON-like строка) → sourceFields, fields[] не заполняем;
- * responseDto формы — JSON-строка с перечислением типов, canonical operationResponseDefinition не подставляем.
- * Два места изолированы и ждут вердикта @AR 285878b1: DTO_LEVEL_VO_CORRELATION, RESPONSE_DTO_MAPPING.
+ * Не выдумываем (вердикт @AR fa600e6a): requestDtos[].fields (JSON-like строка) → sourceFields, fields[] не заполняем;
+ * DTO-level voCorrelation — в тот же sourceFields; JSON-строка responseDto формы → sourceResponseDto, canonical
+ * operationResponseDefinition не подставляется (подстановка result/reasons запрещена).
+ * Живой roundtrip (этап 2) — после правки сервиса Command под контракт (@MRD): Draft с sourceResponseDto → 200.
  */
 
 import { createCommandEngine, createMockStore, runCommand, CommandError, describeCommandError, canonicalJson } from "./command-engine.js";
 
 export { CommandError, describeCommandError };
 
-/* ── Изолированные решения (вопрос @AR 285878b1) ──────────────── */
+/* ── Решения по вердикту @AR fa600e6a (Command 3-command-api §4, 91e601a) ── */
 
 /**
- * 'sourceFields' (по умолчанию): DTO-level voCorrelation сохраняется в requestDtos[].sourceFields
- * вместе с исходным текстом полей; fields[].voCorrelation не заполняется (нет подтверждённых полей).
+ * voCorrelation на уровне DTO: новое поле НЕ вводится — значение уходит в текст
+ * requestDtos[].sourceFields (в составе исходного текста); fields[] не заполняется.
+ * После подтверждения полей пользователем корреляция разносится в fields[].voCorrelation.
  */
 export const DTO_LEVEL_VO_CORRELATION = "sourceFields";
 
 /**
- * 'source' (по умолчанию): JSON-строка responseDto формы сохраняется в документе как sourceResponseDto
- * (неканоническое поле, вне ContentHash); canonical responseDto не подставляется.
+ * Response DTO — вариант (а): JSON-строка формы передаётся в sourceResponseDto (string, minLength 1);
+ * канонический responseDto не заполняется до подтверждения пользователем (подстановка result/reasons запрещена).
+ * Draft с только sourceResponseDto допустим; Publish требует разрешённый responseDto — проверяет сервис.
  */
 export const RESPONSE_DTO_MAPPING = "source";
 
@@ -77,7 +80,7 @@ export function cmdStateToDocument(cmd) {
 /** Неканонические поля документа, которые форма даёт текстом (вне ContentHash). */
 function sourceParts(cmd) {
   const parts = {};
-  if (RESPONSE_DTO_MAPPING === "source" && cmd.responseDto?.trim()) parts.sourceResponseDto = cmd.responseDto;
+  if (cmd.responseDto?.trim()) parts.sourceResponseDto = cmd.responseDto;
   return parts;
 }
 
