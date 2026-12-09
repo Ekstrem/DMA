@@ -108,6 +108,8 @@ export function createCommandEngine(cfg, store = createMockStore()) {
   return {
     store,
     idField: cfg.idField,
+    designOf: cfg.designOf,
+    stateKeyOf: cfg.stateKeyOf || {}, // например { aggregateKey: "_aggregateKey", apiVersion: "_apiVersionKey" }
 
     start(request, { correlationId = null } = {}) {
       const identity = cfg.identityOf(request);
@@ -119,11 +121,13 @@ export function createCommandEngine(cfg, store = createMockStore()) {
           const reasons = cfg.validateStart(request);
           if (reasons.length) throw new CommandError(400, `${cfg.noun} start rejected`, { reasons, correlationId });
         }
-        const { designId, aggregateKey, ...rest } = request;
+        // Идентичность (designId и все поля designOf) всегда сохраняется в документе и не проходит через docOf
+        const { designId, expectedVersion, ...rest } = request;
+        const identityFields = cfg.designOf(request);
         const d = {
           ...cfg.docOf(rest),
+          ...identityFields,
           designId,
-          ...(aggregateKey !== undefined ? { aggregateKey } : {}),
           [cfg.idField]: cfg.newId ? cfg.newId(request) : designId,
           version: 1,
           status: "Draft",
@@ -222,16 +226,19 @@ export async function runCommand(engine, kind, state, { writeEnabled = true, rea
     }
   }
   const { __startRequest, __saveRequest, ...rest } = state;
+  // Служебные поля: _apiId/_designId/_apiVersion(status) + ключ идентичности (cfg.stateKeyOf)
   const next = {
     ...rest,
     _apiId: response[engine.idField],
     _designId: response.designId,
-    _aggregateKey: response.aggregateKey,
     _apiVersion: response.version,
     _apiStatus: response.status,
     _apiResult: response.result,
     _apiReasons: response.reasons || [],
     _pendingCorrelation: null,
   };
+  for (const [responseKey, stateKey] of Object.entries(engine.stateKeyOf || {})) {
+    if (response[responseKey] !== undefined) next[stateKey] = response[responseKey];
+  }
   return { next, response };
 }

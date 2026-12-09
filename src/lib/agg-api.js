@@ -125,6 +125,7 @@ const ENGINE_CFG = {
   identityOf: (x) => `${x.designId}|${x.aggregateKey}`,
   idOf: (d) => d.aggregateDesignId,
   designOf: (d) => ({ designId: d.designId, aggregateKey: d.aggregateKey }),
+  stateKeyOf: { aggregateKey: "_aggregateKey" },
   newId: () => crypto.randomUUID(),
   docOf: (x) => {
     const { designId, aggregateKey, aggregateDesignId, expectedVersion, version, status, reason, ...rest } = x;
