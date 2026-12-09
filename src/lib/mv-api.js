@@ -31,38 +31,40 @@ export { CommandError, describeCommandError };
 export const VIEW_TYPES = ["Основная", "Специализированная", "Append-only", "Агрегированная", "Убывающая"];
 export const PROJECTION_ACTIONS = ["INSERT", "UPDATE", "DELETE", "UPSERT"];
 
-/* ── Изолированные решения (вопрос @AR 3e62f1f0) ──────────────── */
-
 /**
- * projections[].affected: 'sourceFields' — свободный текст («col1, col2») → в sourceFields уровня View;
- * affected не заполняем (схема: minItems 1; сплит по запятой запрещён). До вердикта — вопрос @AR.
+ * projections[].affected — вердикт @AR ecebf749 (MV 3-command-api §4 d913238; схема: sourceFields на viewDefinition,
+ * у affected снят minItems): правило уходит с affected: [], исходный текст («id, user_id») — в views[].sourceFields.
+ * Сплит по запятой запрещён. Publish требует ≥1 affected-колонку в каждом правиле — проверяет сервис.
  */
 export const AFFECTED_MAPPING = "sourceFields";
 
 /**
- * columns[]: 'partialToSource' — частично заполненная строка колонки → в sourceFields уровня View;
- * canonical columnDefinition только для полных строк (все 4 поля). Пустая строка игнорируется.
+ * columns[] — вердикт @AR ecebf749: в канонические columns[] только строки со всеми четырьмя полями;
+ * неполная строка — текстом в views[].sourceFields; пустая отбрасывается.
  */
 export const PARTIAL_COLUMN_MAPPING = "partialToSource";
 
 /**
- * viewKey: 'slugFromTableName' — генерируется из tableName при первом сохранении и хранится в строке (_viewKey);
- * пользователь может переименовать. Не «данные» — служебный ключ, как designId. До вердикта — вопрос @AR.
+ * viewKey — вердикт @AR ecebf749 (787cbadd): клиент ключ НЕ генерирует — его выводит СЕРВИС (slug из tableName)
+ * и возвращает в ответе; клиент показывает read-only. Клиент отправляет viewKey только если он явно подтверждён
+ * пользователем (_viewKeyConfirmed); иначе поле не отправляется и берётся из ответа команды / повторного чтения.
+ * Невыводимый из tableName ключ → 400 сервиса. После Start ключ не меняется.
  */
-export const VIEW_KEY_MODE = "slugFromTableName";
+export const VIEW_KEY_MODE = "serverGenerated";
 
 /* ── initMV()/emptyView() → API (§4) ───────────────────────────── */
 
 const isBlank = (v) => typeof v !== "string" || v.trim() === "";
 const isBlankRow = (row) => !Object.entries(row).some(([k, v]) => !k.startsWith("_") && typeof v === "string" && v.trim() !== "");
 
-export function slugKey(s) {
-  return String(s || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+/** ViewKey для отправки: только явно подтверждённый пользователем; иначе undefined (сервис выведет slug). */
+export function viewKeyToSend(view) {
+  if (VIEW_KEY_MODE === "serverGenerated") return view._viewKeyConfirmed && view._viewKey ? view._viewKey : undefined;
+  return view._viewKey || undefined;
 }
 
-/** Ключ View: явный _viewKey (подтверждён пользователем), иначе slug(tableName). */
+/** viewKey для отображения (read-only): назначенный сервисом (из последнего ответа/чтения) или подтверждённый. */
 export function viewKeyOf(view) {
-  if (VIEW_KEY_MODE === "slugFromTableName") return view._viewKey || slugKey(view.tableName);
   return view._viewKey || "";
 }
 
@@ -71,7 +73,7 @@ const COLUMN_FIELDS = ["column", "dbType", "source", "queryDto"];
 /** View формы → viewDefinition схемы; свободный/частичный текст → sourceFields (вне canonical). */
 export function viewToDefinition(view) {
   const def = {
-    viewKey: viewKeyOf(view),
+    ...(viewKeyToSend(view) !== undefined ? { viewKey: viewKeyToSend(view) } : {}), // иначе — сервис выведет slug из tableName
     tableName: view.tableName,
     type: view.type,
     queryApi: view.queryApi,
@@ -104,25 +106,13 @@ export function viewToDefinition(view) {
 }
 
 /**
- * Документ из состояния формы. Для существующего документа `_storedViews` (последний ответ сервера)
- * даёт устойчивые viewKey: переименование tableName не меняет key молча (контракт §3 SaveDraft).
+ * Документ из состояния формы. viewKey отправляется только явно подтверждённый (viewKeyToSend);
+ * назначенные сервисом ключи приходят из ответа/повторного чтения и хранятся в строках (_viewKey, read-only).
  */
 export function mvStateToDocument(mv) {
-  const stored = new Map((mv._storedViews || []).map((v) => [v.tableName, v.viewKey]));
-  const byKey = new Map((mv._storedViews || []).map((v) => [v.viewKey, v]));
   return {
     contextName: mv.contextName,
-    views: (mv.views || [])
-      .filter((v) => !isBlank(v.tableName))
-      .map((v) => {
-        const view = { ...v };
-        // Устойчивый key: явный _viewKey → key сохранённой View с этим tableName → slug
-        if (!view._viewKey) {
-          const fromTable = stored.get(view.tableName);
-          if (fromTable && byKey.get(fromTable)?.type === view.type) view._viewKey = fromTable;
-        }
-        return viewToDefinition(view);
-      }),
+    views: (mv.views || []).filter((v) => !isBlank(v.tableName)).map(viewToDefinition),
   };
 }
 
@@ -168,12 +158,30 @@ export function detailToMvState(d) {
 
 /* ── Мок: authoring-команды + read-side ────────────────────────── */
 
-function validateViews(views, { atStart }) {
+/** Серверная логика (в моке): view_key необязателен во входе — выводится slug из tableName; невыводимый → 400. */
+function slugKey(s) {
+  return String(s || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+/**
+ * Нормализация входа на сервере (мок): для View без viewKey —
+ * при SaveDraft сохранить ранее назначенный ключ (инвариант «после Start не меняется», match по tableName),
+ * иначе вывести slug из tableName. Невыводимый ключ → причина 400 в validateViews.
+ */
+function normalizeViewKeys(doc, existingDoc = null) {
+  for (const v of doc.views || []) {
+    if (v.viewKey && String(v.viewKey).trim()) continue;
+    const assigned = existingDoc?.views?.find((s) => s.tableName === v.tableName)?.viewKey;
+    v.viewKey = assigned || slugKey(v.tableName);
+  }
+}
+
+function validateViews(views) {
   const reasons = [];
   const keys = new Set();
   const tables = new Set();
   for (const v of views || []) {
-    if (!v.viewKey || !String(v.viewKey).trim()) reasons.push("views[].viewKey is required");
+    if (!v.viewKey || !String(v.viewKey).trim()) reasons.push(`viewKey for tableName '${v.tableName}' is not derivable`);
     if (keys.has(v.viewKey)) reasons.push(`duplicate viewKey '${v.viewKey}' in document`);
     keys.add(v.viewKey);
     if (v.tableName && tables.has(v.tableName)) reasons.push(`duplicate tableName '${v.tableName}' in document`);
@@ -199,13 +207,15 @@ const ENGINE_CFG = {
     return rest;
   },
   fingerprintIgnore: [],
-  validateStart: (r) => {
-    const miss = ["designId", "contextName"].filter((k) => !r[k] || !String(r[k]).trim());
+  // Серверная нормализация: viewKey выводится из tableName / сохраняется назначенный (вердикт @AR ecebf749)
+  normalize: (doc, existingDoc) => normalizeViewKeys(doc, existingDoc),
+  validateStart: (d) => {
+    const miss = ["designId", "contextName"].filter((k) => !d[k] || !String(d[k]).trim());
     const reasons = miss.map((k) => `${k} is required at Start`);
-    if (!(r.views || []).length) reasons.push("at least one ViewDefinition is required at Start");
-    return [...reasons, ...validateViews(r.views, { atStart: true })];
+    if (!(d.views || []).length) reasons.push("at least one ViewDefinition is required at Start");
+    return [...reasons, ...validateViews(d.views)];
   },
-  validatePublish: (d) => validateViews(d.views, { atStart: false }),
+  validatePublish: (d) => validateViews(d.views),
 };
 
 let store = null;
@@ -326,13 +336,13 @@ export async function executeMvCommand(kind, mv, { designId, writeEnabled = true
   if (kind === "start" && !designId) throw new CommandError(0, "Нет designId — выберите контекст во вкладке 0");
   const state = { ...mv, __startRequest: designId ? { designId, ...doc } : null, __saveRequest: doc };
   const { next, response } = await runCommand(engine, kind, state, { writeEnabled, reason });
-  // Сервер назначает устойчивые viewKey (Response DTO их не содержит): перечитываем документ,
-  // чтобы форма знала ключи и не «уезжала» за tableName при следующем Save (этап 2 — GET /{id}).
+  // Сервер выводит viewKey из tableName (slug) и возвращает: клиент берёт ключи из документа
+  // (Response DTO их не содержит → перечитываем; этап 2 — GET /{id}). Ключ показывается read-only.
   const stored = store.docs.get(response[engine.idField]);
   const storedViews = (stored?.views || []).map((v) => ({ viewKey: v.viewKey, tableName: v.tableName, type: v.type }));
   const views = (next.views || []).map((v) => {
-    const key = storedViews.find((s) => s.tableName === v.tableName)?.viewKey;
-    return key && !v._viewKey ? { ...v, _viewKey: key } : v;
+    const assigned = storedViews.find((s) => s.viewKey === v._viewKey)?.viewKey ?? storedViews.find((s) => s.tableName === v.tableName)?.viewKey;
+    return assigned ? { ...v, _viewKey: assigned } : v;
   });
   return { next: { ...next, _storedViews: storedViews, views }, response };
 }

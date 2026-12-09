@@ -127,7 +127,7 @@ describe("К2: by-design 0..N Views; duplicate designId+viewKey/tableName → 40
 describe("К3: все поля initMV()/emptyView() проходят roundtrip: колонки, проекции, индексы", () => {
   it("viewToDefinition: viewKey/tableName/type/queryApi/readModelClass, полные колонки, projections, индексы", () => {
     const def = viewToDefinition(fullMv().views[0]);
-    expect(def.viewKey).toBe("chat-sessions");
+    expect("viewKey" in def).toBe(false); // без подтверждённого ключа клиент его не отправляет (вердикт 787cbadd)
     expect(def.tableName).toBe("chat_sessions");
     expect(def.type).toBe("Основная");
     expect(def.queryApi).toBe("GET /api/v1/chat/{id}");
@@ -197,14 +197,21 @@ describe("К4: ViewType/ProjectionAction/DbType/Source не заменяются
 });
 
 describe("К5: повторный Save → /draft; no-op сохраняет прежнюю версию", () => {
-  it("повторный Save обновляет тот же materializedViewId; viewKey существующей View не меняется молча", async () => {
+  it("переименование tableName без подтверждённого ключа — сервис выводит новый slug (контракт §3: rename = отдельный контракт миграции)", async () => {
     const a = (await saveMaterializedView(fullMv(), Opts())).next;
     const renamed = { ...a, views: a.views.map((v, i) => (i === 0 ? { ...v, tableName: "chat_sessions_v2" } : v)) };
     const b = (await saveMaterializedView(renamed, Opts)).next;
     expect(b._apiId).toBe(a._apiId);
     expect(b._apiVersion).toBe(2);
     const stored = (await getMaterializedView(a._apiId)).views.find((v) => v.tableName === "chat_sessions_v2");
-    expect(stored.viewKey).toBe("chat-sessions"); // _viewKey сохранён — ключ не «уехал» за tableName
+    expect(stored.viewKey).toBe("chat-sessions-v2"); // клиент не удерживает ключ молча — это решение сервиса/миграции
+  });
+
+  it("viewKey не меняется после Start при том же tableName (клиент ключ не отправляет)", async () => {
+    const a = (await saveMaterializedView(fullMv(), Opts())).next;
+    await saveMaterializedView({ ...a, contextName: "Chat2" }, Opts());
+    const stored = (await getMaterializedView(a._apiId)).views.find((v) => v.tableName === "chat_sessions");
+    expect(stored.viewKey).toBe("chat-sessions");
   });
 
   it("no-op: Save без изменений → 200 с прежней версией", async () => {
@@ -291,12 +298,34 @@ describe("К7/К8: named tests покрывают список; write недос
     await expect(getMaterializedView("00000000-0000-0000-0000-000000000000")).rejects.toMatchObject({ status: 404 });
   });
 
-  it("изолированные решения (вопрос AR 3e62f1f0) явные; viewKey из tableName", () => {
+  it("изолированные решения по вердикту AR ecebf749/787cbadd: affected/columns → sourceFields; viewKey — СЕРВИС выводит", () => {
     expect(AFFECTED_MAPPING).toBe("sourceFields");
     expect(PARTIAL_COLUMN_MAPPING).toBe("partialToSource");
-    expect(VIEW_KEY_MODE).toBe("slugFromTableName");
-    expect(viewKeyOf({ tableName: "Chat Sessions" })).toBe("chat-sessions");
-    expect(viewKeyOf({ tableName: "x", _viewKey: "custom" })).toBe("custom");
+    expect(VIEW_KEY_MODE).toBe("serverGenerated");
+  });
+
+  it("без подтверждённого ключа клиент viewKey НЕ отправляет — берёт из ответа сервиса (787cbadd)", async () => {
+    const mv = fullMv();
+    expect(mv.views.every((v) => v._viewKeyConfirmed === undefined)).toBe(true);
+    const doc = mvStateToDocument(mv);
+    for (const v of doc.views) expect("viewKey" in v).toBe(false); // не генерируем slug на клиенте
+    const { next } = await saveMaterializedView(mv, Opts());
+    // ключи назначены сервисом (slug из tableName) и вернулись в документе
+    const stored = await getMaterializedView(next._apiId);
+    expect(stored.views.map((v) => v.viewKey).sort()).toEqual(["chat-messages", "chat-sessions"]);
+    expect(next.views.map((v) => v._viewKey).sort()).toEqual(["chat-messages", "chat-sessions"]);
+    expect(next.views.map((v) => v._viewKeyOf ?? v._viewKey).sort()).toEqual(["chat-messages", "chat-sessions"]); // для отображения read-only
+  });
+
+  it("явно подтверждённый пользователем _viewKey отправляется; невыводимый ключ → 400 сервиса", async () => {
+    const mv = fullMv();
+    mv.views[0]._viewKey = "sessions-custom";
+    mv.views[0]._viewKeyConfirmed = true;
+    const { next } = await saveMaterializedView(mv, Opts());
+    expect((await getMaterializedView(next._apiId)).views.find((v) => v.tableName === "chat_sessions").viewKey).toBe("sessions-custom");
+    // tableName только из символов, не дающих slug → сервис не может вывести ключ
+    const bad = fullMv({ views: [{ ...fullMv().views[0], tableName: "***" }] });
+    await expect(saveMaterializedView(bad, Opts({ designId: DESIGN2 }))).rejects.toMatchObject({ status: 400, reasons: expect.arrayContaining([expect.stringMatching(/not derivable/)]) });
   });
 
   it("модуль без localhost/bc-api; форма предлагает enums схемы", () => {
