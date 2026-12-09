@@ -237,6 +237,16 @@ function validateViews(views) {
     for (const p of v.projections || []) {
       if (p.action && !PROJECTION_ACTIONS.includes(p.action)) reasons.push(`projections[].action '${p.action}' is unknown`);
     }
+    // структурированные индексы и queryContract — только явные значения схемы; unknown не подменяется (схема indexDefinition/filterDefinition/sortDefinition)
+    for (const i of v.indexDefinitions || []) {
+      if (i.kind && !INDEX_KINDS.includes(i.kind)) reasons.push(`indexDefinitions[].kind '${i.kind}' is unknown`);
+    }
+    const qc = v.queryContract;
+    if (qc) {
+      for (const f of qc.filters || []) if (f.operator && !FILTER_OPERATORS.includes(f.operator)) reasons.push(`queryContract.filters[].operator '${f.operator}' is unknown`);
+      for (const s of qc.sort || []) if (s.direction && !SORT_DIRECTIONS.includes(s.direction)) reasons.push(`queryContract.sort[].direction '${s.direction}' is unknown`);
+      if (qc.pagination?.maxPageSize != null && qc.pagination.maxPageSize > 100) reasons.push("queryContract.pagination.maxPageSize must be ≤ 100");
+    }
   }
   return reasons;
 }
@@ -294,6 +304,26 @@ export function publishReasons(v) {
     if (!indexed(s.column)) reasons.push(`view '${v.viewKey}' sort by '${s.column}' is not covered by any indexDefinition`);
   }
   return reasons;
+}
+
+/**
+ * Что мешает Publish из формы (FE-010): publishReasons для того, что уйдёт на сервер, БЕЗ вызова команды.
+ * Пусто → Publish возможен. Кнопка Publish показывает недостающее до отправки.
+ */
+export function publishBlockers(mv) {
+  const doc = mvStateToDocument(mv);
+  return (doc.views || []).flatMap((v) => publishReasons(v));
+}
+
+/* ── Enums формы (FE-010) — из схемы; без fallback ─────────────── */
+
+export const FILTER_OPERATORS = ["Eq", "In", "Range", "Like"];
+export const SORT_DIRECTIONS = ["ASC", "DESC"];
+export const INDEX_KINDS = ["PrimaryKey", "Unique", "Filter", "Sort", "FilterSort", "Trgm"];
+
+/** Пустой queryContract по схеме: filters/sort/pagination required; значения — только структура, без выдумывания. */
+export function emptyQueryContract() {
+  return { filters: [], sort: [], pagination: { defaultPageSize: 20, maxPageSize: 100 } };
 }
 
 let store = null;

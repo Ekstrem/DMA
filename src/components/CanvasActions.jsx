@@ -3,11 +3,12 @@ import { isLiveMode } from "../lib/registry-api";
 import { describeCommandError } from "../lib/commands-api";
 
 /**
- * Панель действий канваса BCC (FE-001, этап 1): пять команд 3-command-api.md.
- * Дизайн вкладки 1 не меняется — панель добавляется над формой.
+ * Панель действий канваса (FE-001 этап 1, пять команд 3-command-api.md). Дизайн вкладок не меняется.
  * Write недоступен, пока включён read-only preview (live-режим FE-007: на шлюзе только GET).
+ * `publishBlockers` (FE-010, опц.): функция → string[] причин, почему Publish сейчас невозможен;
+ * если непусто — кнопка Publish объясняет недостающее вместо отправки (сервер ответил бы 400).
  */
-export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDeprecate, showToast }) {
+export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDeprecate, showToast, publishBlockers = null, docLabel = "Канвас" }) {
   const [busy, setBusy] = useState(null);
   const [reason, setReason] = useState("");
   const live = isLiveMode();
@@ -16,6 +17,7 @@ export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDepre
   const canPublish = status === "Draft" && bc._apiId;
   const canRevise = status === "Published";
   const canDeprecate = status === "Draft" || status === "Published";
+  const blockers = publishBlockers ? publishBlockers(bc) : [];
 
   const run = async (kind, fn) => {
     setBusy(kind);
@@ -28,6 +30,14 @@ export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDepre
     }
   };
 
+  const runPublish = async () => {
+    if (blockers.length) {
+      showToast(`Публикация невозможна: ${blockers[0]}${blockers.length > 1 ? ` (ещё ${blockers.length - 1})` : ""}`);
+      return;
+    }
+    await run("publish", onPublish);
+  };
+
   const btn = "px-3 py-1.5 text-xs rounded-md font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed";
 
   return (
@@ -36,7 +46,7 @@ export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDepre
         {bc._apiId ? (
           <>на сервере: <span className="font-mono">{String(bc._apiId).slice(0, 8)}…</span> · v{bc._apiVersion} · {status}</>
         ) : (
-          <>не сохранён на сервере</>
+          <>{docLabel} не сохранён на сервере</>
         )}
         {bc._apiResult === "WithWarnings" && bc._apiReasons?.length > 0 && (
           <span className="ml-2 text-amber-700" title={bc._apiReasons.join("; ")}>⚠ {bc._apiReasons.length}</span>
@@ -55,8 +65,8 @@ export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDepre
       >
         {busy === "save" ? "Сохранение…" : bc._apiId ? "Сохранить черновик" : "Создать на сервере"}
       </button>
-      <button className={`${btn} bg-emerald-600 hover:bg-emerald-500 text-white`} disabled={readOnly || !canPublish || busy !== null} onClick={() => run("publish", onPublish)}>
-        Опубликовать
+      <button className={`${btn} bg-emerald-600 hover:bg-emerald-500 text-white`} title={blockers.length ? blockers.join("\n") : "Опубликовать"} disabled={readOnly || !canPublish || busy !== null} onClick={runPublish}>
+        Опубликовать{blockers.length ? ` ⚠ ${blockers.length}` : ""}
       </button>
       <button className={`${btn} bg-slate-200 hover:bg-slate-300 text-slate-800`} disabled={readOnly || !canRevise || busy !== null} onClick={() => run("revise", onRevise)}>
         Вернуть в черновик

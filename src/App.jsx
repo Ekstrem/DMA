@@ -11,6 +11,7 @@ import CanvasActions from "./components/CanvasActions";
 import { isLiveMode } from "./lib/registry-api";
 import { createRegistryController, INITIAL_TAB, TAB_ORDER, EXPORT_TARGET } from "./lib/registry-flow";
 import { saveCanvas, executeCommand } from "./lib/commands-api";
+import { saveMaterializedView, executeMvCommand, publishBlockers } from "./lib/mv-api";
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
 import { downloadMd } from "./lib/download";
@@ -89,17 +90,19 @@ export default function App() {
     showToast("Канвасы очищены");
   };
 
-  /* Команды BCC (FE-001, 3-command-api): Start/SaveDraft/Publish/Revise/Deprecate.
+  /* Команды авторинга (общий движок): BCC — commands-api, MV — mv-api (FE-010: publishBlockers).
      Write заблокирован, пока включён read-only preview (FE-007: на шлюзе только GET). */
   const writeEnabled = !isLiveMode();
-  const applyCommand = (kind, extra = {}) => async () => {
-    const { next, response } = await (kind === "save"
-      ? saveCanvas(bc, { designId, writeEnabled, ...extra })
-      : executeCommand(kind, bc, { designId, writeEnabled, ...extra }));
-    setBc(next);
+  const applyDocCommand = (doc, setDoc, executor, noun) => (kind, extra = {}) => async () => {
+    const { next, response } = await executor(kind, doc, { designId, writeEnabled, ...extra });
+    setDoc(next);
     const label = { save: next._apiVersion === 1 ? "создан" : "черновик сохранён", publish: "опубликован", revise: "возвращён в черновик", deprecate: "помечен устаревшим" }[kind];
-    showToast(`✓ Канвас ${label}: v${response.version} · ${response.status}${response.result === "WithWarnings" ? ` ⚠ ${response.reasons.join("; ")}` : ""}`);
+    showToast(`✓ ${noun} ${label}: v${response.version} · ${response.status}${response.result === "WithWarnings" ? ` ⚠ ${response.reasons.join("; ")}` : ""}`);
   };
+  const applyCommand = (kind, extra = {}) =>
+    applyDocCommand(bc, setBc, (k, d, o) => (k === "save" ? saveCanvas(d, o) : executeCommand(k, d, o)), "Канвас")(kind, extra);
+  const applyMvCommand = (kind, extra = {}) =>
+    applyDocCommand(mv, setMv, (k, d, o) => (k === "save" ? saveMaterializedView(d, o) : executeMvCommand(k, d, o)), "MV")(kind, extra);
 
   return (
     <div className="min-h-screen font-sans">
@@ -209,7 +212,21 @@ export default function App() {
         )}
         {tab === "agg" && <AggregateCanvas data={agg} setData={setAgg} />}
         {tab === "cmd" && <CommandApiCanvas data={cmd} setData={setCmd} />}
-        {tab === "mv" && <MaterializedViewsCanvas data={mv} setData={setMv} />}
+        {tab === "mv" && (
+          <>
+            <CanvasActions
+              bc={mv}
+              docLabel="MV-документ"
+              onSave={applyMvCommand("save")}
+              onPublish={applyMvCommand("publish")}
+              onRevise={applyMvCommand("revise")}
+              onDeprecate={(reason) => applyMvCommand("deprecate", { reason })()}
+              publishBlockers={publishBlockers}
+              showToast={showToast}
+            />
+            <MaterializedViewsCanvas data={mv} setData={setMv} />
+          </>
+        )}
         {tab === "query" && <QueryApiCanvas data={query} setData={setQuery} />}
       </main>
 
