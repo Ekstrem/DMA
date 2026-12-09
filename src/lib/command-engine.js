@@ -158,6 +158,11 @@ export function createCommandEngine(cfg, store = createMockStore()) {
           for (const k of cfg.fingerprintIgnore) if (request[k] !== undefined) d[k] = request[k];
           return ok(d); // no-op: версия прежняя
         }
+        // Валидация Draft относительно существующего документа (например, идентичность View не меняется молча)
+        if (cfg.validateDraft) {
+          const reasons = cfg.validateDraft(next, d);
+          if (reasons.length) throw new CommandError(400, `${cfg.noun} draft rejected`, { reasons });
+        }
         Object.assign(d, next);
         d.version += 1;
         return ok(d);

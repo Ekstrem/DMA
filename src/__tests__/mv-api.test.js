@@ -197,14 +197,25 @@ describe("К4: ViewType/ProjectionAction/DbType/Source не заменяются
 });
 
 describe("К5: повторный Save → /draft; no-op сохраняет прежнюю версию", () => {
-  it("переименование tableName без подтверждённого ключа — сервис выводит новый slug (контракт §3: rename = отдельный контракт миграции)", async () => {
+  it("переименование tableName без подтверждённого ключа — отказ 400: viewKey это идентичность, не меняется молча (§3, замечание AR 74dd1bc0)", async () => {
     const a = (await saveMaterializedView(fullMv(), Opts())).next;
     const renamed = { ...a, views: a.views.map((v, i) => (i === 0 ? { ...v, tableName: "chat_sessions_v2" } : v)) };
-    const b = (await saveMaterializedView(renamed, Opts)).next;
-    expect(b._apiId).toBe(a._apiId);
+    await expect(saveMaterializedView(renamed, Opts())).rejects.toMatchObject({ status: 400, reasons: expect.arrayContaining([expect.stringMatching(/viewKey is identity/)]) });
+    expect((await getMaterializedView(a._apiId)).version).toBe(1); // документ не изменён
+  });
+
+  it("удаление существующей View из документа — тоже отказ 400 (идентичность не удаляется молча)", async () => {
+    const a = (await saveMaterializedView(fullMv(), Opts())).next;
+    const removed = { ...a, views: a.views.slice(1) };
+    await expect(saveMaterializedView(removed, Opts())).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("новая View в существующем документе: tableName не из сохранённых → сервис выводит slug, 200", async () => {
+    const a = (await saveMaterializedView(fullMv(), Opts())).next;
+    const added = { ...a, views: [...a.views, { ...fullMv().views[1], _id: "v3", tableName: "chat_feedback", _viewKey: undefined }] };
+    const b = (await saveMaterializedView(added, Opts())).next;
     expect(b._apiVersion).toBe(2);
-    const stored = (await getMaterializedView(a._apiId)).views.find((v) => v.tableName === "chat_sessions_v2");
-    expect(stored.viewKey).toBe("chat-sessions-v2"); // клиент не удерживает ключ молча — это решение сервиса/миграции
+    expect((await getMaterializedView(a._apiId)).views.find((v) => v.tableName === "chat_feedback").viewKey).toBe("chat-feedback");
   });
 
   it("viewKey не меняется после Start при том же tableName (клиент ключ не отправляет)", async () => {
