@@ -83,13 +83,20 @@ describe("К2: все поля initQuery() проходят roundtrip, вклю�
     expect(d1.sourceFields).toContain("← MV: chat_sessions.id");
   });
 
-  it("consumers: endpoints свободным текстом → sourceFields, endpoints: [] (не сплитим по запятой)", () => {
+  it("consumers: endpoints свободным текстом → sourceFields при endpoints: []; сплит по запятой запрещён (вердикт AR 6cca7d9e)", () => {
     expect(CONSUMER_ENDPOINTS_MAPPING).toBe("sourceFields");
     const [c] = queryStateToDocument(fullQuery()).consumers;
     expect(c.consumer).toBe("UI оператора");
-    expect(c.endpoints).toEqual([]);
+    expect(c.endpoints).toEqual([]); // required по схеме, пустой до подтверждения
     expect(c.sourceFields).toBe("GET /api/v1/chat/{id}, GET /api/v1/chat");
     expect(c.purpose).toBe("Показать очередь и детали");
+  });
+
+  it("после подтверждения: consumers.endpoints[] разрешённые + sourceFields отсутствует — roundtrip сохраняет массив", async () => {
+    const resolved = { contextName: "Chat", apiVersion: "1.0.0", endpoints: [], responseDtos: [], consumers: [{ consumer: "UI", endpoints: ["GET /a", "GET /b"], purpose: "p" }] };
+    resetMockQuery([{ ...resolved, queryApiId: "99999999-9999-4999-8999-999999999999", designId: DESIGN, version: 3, status: "Draft" }]);
+    const back = detailToQueryState(await getQueryApi("99999999-9999-4999-8999-999999999999"));
+    expect(back.consumers[0].endpoints).toBe("GET /a, GET /b");
   });
 
   it("Start → Save → Load → detailToQueryState восстанавливает initQuery() тождественно", async () => {

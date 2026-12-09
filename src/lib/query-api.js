@@ -15,8 +15,8 @@
  * Идентичность: designId + apiVersion; queryApiId — id документа. Новая major = отдельный документ.
  * Это authoring API для Query API-документа, НЕ доменные GET-запросы.
  *
- * Не выдумываем (паттерн @AR 305da9ea): responseDtos[].fields (аннотированный текст) → sourceFields,
- * fields[] не заполняем; consumers[].endpoints (свободный текст) — см. CONSUMER_ENDPOINTS_MAPPING (вопрос @AR 65839c74).
+ * Не выдумываем (вердикты @AR 305da9ea, 6cca7d9e): responseDtos[].fields (аннотированный текст) → sourceFields,
+ * fields[] не заполняем; consumers[].endpoints (свободный текст) → consumers[].sourceFields при endpoints: [].
  */
 
 import { createCommandEngine, createMockStore, runCommand, CommandError, describeCommandError } from "./command-engine.js";
@@ -28,8 +28,10 @@ export { CommandError, describeCommandError };
 const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 
 /**
- * consumers[].endpoints: 'sourceFields' — исходный текст уходит в consumers[].sourceFields, endpoints: []
- * (разнесение по confirmed Read Scenarios — после подтверждения пользователем; сплит по запятой = выдумывание).
+ * consumers[].endpoints — вердикт @AR 6cca7d9e (schema query-api, bbe0ecc: в consumerDefinition добавлено sourceFields):
+ * 'sourceFields' — клиент передаёт endpoints: [] и исходный текст в consumers[].sourceFields;
+ * разнесение по endpoints[] — после подтверждения пользователем. Сплит по запятой запрещён (выдумывание структуры).
+ * Publish требует, чтобы у каждого endpoint был потребитель с разрешёнными endpoints[] — проверяет сервис.
  */
 export const CONSUMER_ENDPOINTS_MAPPING = "sourceFields";
 
@@ -53,7 +55,7 @@ export function queryStateToDocument(q) {
     }),
     consumers: (q.consumers || []).filter((c) => !isBlankRow(c)).map((c) => {
       const consumer = { consumer: c.consumer, endpoints: [], purpose: c.purpose };
-      if (CONSUMER_ENDPOINTS_MAPPING === "sourceFields" && c.endpoints?.trim()) consumer.sourceFields = c.endpoints.trim();
+      if (c.endpoints?.trim()) consumer.sourceFields = c.endpoints.trim(); // исходный текст; разнесение — после подтверждения
       return consumer;
     }),
   };
