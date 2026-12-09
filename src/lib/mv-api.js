@@ -167,6 +167,9 @@ function slugKey(s) {
  * Нормализация входа на сервере (мок): для View без viewKey —
  * при SaveDraft сохранить ранее назначенный ключ (инвариант «после Start не меняется», match по tableName),
  * иначе вывести slug из tableName. Невыводимый ключ → причина 400 в validateViews.
+ *
+ * Идентичность существующей View не меняется молча (контракт §3): если во входе SaveDraft нет View
+ * с ранее сохранённым viewKey (по tableName) — это rename/удаление идентичности → причина 400.
  */
 function normalizeViewKeys(doc, existingDoc = null) {
   for (const v of doc.views || []) {
@@ -174,6 +177,18 @@ function normalizeViewKeys(doc, existingDoc = null) {
     const assigned = existingDoc?.views?.find((s) => s.tableName === v.tableName)?.viewKey;
     v.viewKey = assigned || slugKey(v.tableName);
   }
+}
+
+function validateViewIdentity(views, existingDoc) {
+  if (!existingDoc) return [];
+  const reasons = [];
+  const incomingKeys = new Set((views || []).map((v) => v.viewKey));
+  for (const s of existingDoc.views || []) {
+    if (!incomingKeys.has(s.viewKey)) {
+      reasons.push(`view '${s.viewKey}' (tableName '${s.tableName}') is missing: viewKey is identity and cannot be renamed/removed silently (separate migration contract required)`);
+    }
+  }
+  return reasons;
 }
 
 function validateViews(views) {
@@ -215,6 +230,8 @@ const ENGINE_CFG = {
     if (!(d.views || []).length) reasons.push("at least one ViewDefinition is required at Start");
     return [...reasons, ...validateViews(d.views)];
   },
+  // Draft: идентичность существующих Views не меняется молча (§3) — rename/удаление → 400 (замечание @AR 74dd1bc0)
+  validateDraft: (next, existing) => validateViewIdentity(next.views, existing),
   validatePublish: (d) => validateViews(d.views),
 };
 
