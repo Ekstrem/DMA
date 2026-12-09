@@ -117,10 +117,6 @@ export function createCommandEngine(cfg, store = createMockStore()) {
         for (const d of store.docs.values()) {
           if (cfg.identityOf(d) === identity) throw new CommandError(409, `Duplicate ${cfg.identityLabel}`, { correlationId });
         }
-        if (cfg.validateStart) {
-          const reasons = cfg.validateStart(request);
-          if (reasons.length) throw new CommandError(400, `${cfg.noun} start rejected`, { reasons, correlationId });
-        }
         // Идентичность (designId и все поля designOf) всегда сохраняется в документе и не проходит через docOf
         const { designId, expectedVersion, ...rest } = request;
         const identityFields = cfg.designOf(request);
@@ -133,6 +129,11 @@ export function createCommandEngine(cfg, store = createMockStore()) {
           status: "Draft",
           reason: null,
         };
+        if (cfg.normalize) cfg.normalize(d); // серверная нормализация (например, вывод viewKey из tableName) — до валидации
+        if (cfg.validateStart) {
+          const reasons = cfg.validateStart(d);
+          if (reasons.length) throw new CommandError(400, `${cfg.noun} start rejected`, { reasons, correlationId });
+        }
         for (const k of cfg.fingerprintIgnore) if (rest[k] !== undefined) d[k] = rest[k];
         store.docs.set(cfg.idOf(d), d);
         return ok(d);
@@ -145,6 +146,8 @@ export function createCommandEngine(cfg, store = createMockStore()) {
         stale(d, request.expectedVersion);
         if (d.status !== "Draft") throw new CommandError(400, `SaveDraft is not allowed in ${d.status}`);
         const next = cfg.docOf(request);
+        // Серверная нормализация входа (например, вывод viewKey из tableName) — до сравнения no-op
+        if (cfg.normalize) cfg.normalize(next, d);
         const prev = cfg.docOf(d);
         // неканонические поля (fingerprintIgnore) не влияют на no-op, но сохраняются
         for (const k of cfg.fingerprintIgnore) {

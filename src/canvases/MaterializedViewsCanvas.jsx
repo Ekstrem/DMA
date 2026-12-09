@@ -57,6 +57,10 @@ export default function MaterializedViewsCanvas({ data, setData }) {
             <span className="font-bold text-slate-700 text-sm">
               MV #{vi + 1}: {view.tableName || "(без имени)"}
             </span>
+            {/* viewKey выводит сервис (slug из tableName) и возвращает — показывается read-only (вердикт @AR ecebf749) */}
+            <span className="text-xs text-slate-400 font-mono" title="viewKey назначается сервисом после сохранения">
+              key: {view._viewKey || "—"}
+            </span>
             {data.views.length > 1 && (
               <button
                 onClick={() => removeView(vi)}
