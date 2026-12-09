@@ -57,6 +57,23 @@ function fullMv(over = {}) {
 
 const Opts = (over = {}) => ({ designId: DESIGN, writeEnabled: true, ...over });
 
+/** Документ, полный по канону Publish (test-acceptance §3.5): PK + queryContract + каждый filter/sort покрыт индексом. */
+const QC = { filters: [{ field: "userId", column: "user_id", operator: "Eq" }], sort: [{ field: "createdAt", column: "created_at", direction: "DESC" }], pagination: { defaultPageSize: 20, maxPageSize: 100 } };
+function publishableMv(over = {}) {
+  const mv = fullMv(over);
+  mv.views = mv.views.map((v) => ({
+    ...v,
+    indexes: [...v.indexes, { _id: `pk_${v._id}`, text: "PK: id" }],
+    _queryContract: QC,
+    _indexDefinitions: [
+      { name: `PK_${v.tableName}`, kind: "PrimaryKey", columns: ["id"] },
+      { name: `IX_${v.tableName}_user_id`, kind: "Filter", columns: ["user_id"] },
+      { name: `IX_${v.tableName}_created_at`, kind: "Sort", columns: ["created_at"] },
+    ],
+  }));
+  return mv;
+}
+
 beforeEach(() => resetMockMv());
 
 describe("К1: выбор существующего не вызывает Start; новая View добавляется через Save того же документа", () => {
@@ -214,10 +231,32 @@ describe("К4: ViewType/ProjectionAction/DbType/Source не заменяются
     const b = (await saveMaterializedView({ ...a, contextName: "Chat2" }, Opts())).next;
     expect(b._apiVersion).toBe(2); // Draft сохраняется без identity-индекса
     await expect(executeMvCommand("publish", b, Opts())).rejects.toMatchObject({ status: 400, reasons: expect.arrayContaining([expect.stringMatching(/requires a PK or UNIQUE index/)]) });
-    // добавили PK → Publish проходит
+    // добавили PK → identity-индекс есть, но queryContract отсутствует → Publish всё ещё 400 (вердикт AR 1c7b88a6)
     const withPk = { ...b, views: b.views.map((v) => ({ ...v, indexes: [...v.indexes, { _id: "pk", text: "PK: id" }] })) };
     const c = (await saveMaterializedView(withPk, Opts())).next;
-    expect((await executeMvCommand("publish", c, Opts())).next._apiStatus).toBe("Published");
+    await expect(executeMvCommand("publish", c, Opts())).rejects.toMatchObject({ status: 400, reasons: expect.arrayContaining([expect.stringMatching(/requires queryContract/)]) });
+  });
+
+  it("Publish MV: queryContract обязателен; каждый filter/sort покрыт indexDefinitions; всё выполнено → Published (85fadfb, §3.5)", async () => {
+    const qc = { filters: [{ field: "userId", column: "user_id", operator: "Eq" }], sort: [{ field: "createdAt", column: "created_at", direction: "DESC" }], pagination: { defaultPageSize: 20, maxPageSize: 100 } };
+    // PK + queryContract, но sort-колонка без индекса → 400
+    const noSortIdx = fullMv({ views: [{ ...fullMv().views[0], indexes: [{ _id: "pk", text: "PK: id" }, { _id: "ix", text: "UNIQUE: uq_user: user_id" }], _queryContract: qc }] });
+    const a = (await saveMaterializedView(noSortIdx, Opts())).next;
+    await expect(executeMvCommand("publish", a, Opts())).rejects.toMatchObject({ status: 400, reasons: expect.arrayContaining([expect.stringMatching(/sort by 'created_at' is not covered/)]) });
+    // добавили индекс на sort-колонку (подтверждённый человеком) → Published
+    const covered = { ...a, views: a.views.map((v) => ({ ...v, _indexDefinitions: [...v._indexDefinitions, { name: "IX_created_at", kind: "Sort", columns: ["created_at"] }] })) };
+    const b = (await saveMaterializedView(covered, Opts)).next;
+    expect((await executeMvCommand("publish", b, Opts())).next._apiStatus).toBe("Published");
+    // roundtrip: подтверждённые queryContract/indexDefinitions сохраняются без потерь
+    const back = detailToMvState(await getMaterializedView(b._apiId));
+    expect(back.views[0]._queryContract).toEqual(qc);
+    expect(back.views[0]._indexDefinitions.map((i) => i.name).sort()).toEqual(["IX_created_at", "PK_chat_sessions", "uq_user"]);
+  });
+
+  it("Draft без queryContract сохраняется свободно (legacy-дизайны остаются Draft до заполнения человеком — FE-010)", async () => {
+    const { next } = await saveMaterializedView(fullMv(), Opts());
+    expect(next._apiStatus).toBe("Draft");
+    expect(next.views.every((v) => v._queryContract === null)).toBe(true);
   });
 });
 
@@ -255,8 +294,8 @@ describe("К5: повторный Save → /draft; no-op сохраняет пр
     expect((await saveMaterializedView(a, Opts())).response.version).toBe(1);
   });
 
-  it("lifecycle: Publish → Published; Save в Published → 400; Deprecate с reason; Revise из Deprecated → 400", async () => {
-    let a = (await saveMaterializedView(fullMv(), Opts())).next;
+  it("lifecycle: Publish → Published (полный документ); Save в Published → 400; Deprecate с reason; Revise из Deprecated → 400", async () => {
+    let a = (await saveMaterializedView(publishableMv(), Opts())).next;
     a = (await executeMvCommand("publish", a, Opts())).next;
     expect(a._apiStatus).toBe("Published");
     await expect(executeMvCommand("save", a, Opts())).rejects.toMatchObject({ status: 400 });
@@ -303,7 +342,7 @@ describe("К6: реестр имеет полный filtered total; OpenAPI де
   });
 
   it("Draft и Published различаются только меткой x-dtf-status", async () => {
-    const a = (await saveMaterializedView(fullMv(), Opts())).next;
+    const a = (await saveMaterializedView(publishableMv(), Opts())).next;
     const draft = await getMaterializedView(a._apiId);
     const pub = (await executeMvCommand("publish", a, Opts())).next;
     const published = await getMaterializedView(pub._apiId);
