@@ -214,7 +214,7 @@ export async function runCommand(engine, kind, state, { writeEnabled = true, rea
     const id = state._apiId;
     const req = { expectedVersion: state._apiVersion };
     switch (kind) {
-      case "save": response = engine.saveDraft(id, state.__saveRequest, { correlationId }); break;
+      case "save": response = engine.saveDraft(id, { ...state.__saveRequest, expectedVersion: state._apiVersion }, { correlationId }); break;
       case "publish": response = engine.publish(id, req, { correlationId }); break;
       case "revise": response = engine.revise(id, req, { correlationId }); break;
       case "deprecate": response = engine.deprecate(id, { ...req, reason }, { correlationId }); break;
