@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import {
   mvStateToDocument, viewToDefinition, detailToMvState, executeMvCommand, saveMaterializedView,
   listMaterializedViews, listByDesignMv, getByDesignViewKey, getMaterializedView,
-  materializedViewOpenApi, materializedViewMarkdown, resetMockMv, CommandError, viewKeyOf,
+  materializedViewOpenApi, materializedViewMarkdown, resetMockMv, indexDefinitionOf, CommandError, viewKeyOf,
   AFFECTED_MAPPING, PARTIAL_COLUMN_MAPPING, VIEW_KEY_MODE, VIEW_TYPES, PROJECTION_ACTIONS,
 } from "../lib/mv-api";
 
@@ -193,6 +193,31 @@ describe("К4: ViewType/ProjectionAction/DbType/Source не заменяются
   it("enums модуля совпадают со схемой", () => {
     expect(VIEW_TYPES).toEqual(["Основная", "Специализированная", "Append-only", "Агрегированная", "Убывающая"]);
     expect(PROJECTION_ACTIONS).toEqual(["INSERT", "UPDATE", "DELETE", "UPSERT"]);
+  });
+
+  it("indexes → indexDefinitions только для явных префиксов PK:/UNIQUE:; IX_ и без префикса не преобразуются (вердикт AR 3bc1a7dd)", () => {
+    const v = { ...fullMv().views[0], indexes: [{ _id: "a", text: "PK: id" }, { _id: "b", text: "UNIQUE: uq_session: session_id, user_id" }, { _id: "c", text: "IX_user_id: user_id" }, { _id: "d", text: "some_index_without_prefix" }] };
+    const def = viewToDefinition(v);
+    expect(def.indexes).toEqual(["PK: id", "UNIQUE: uq_session: session_id, user_id", "IX_user_id: user_id", "some_index_without_prefix"]); // текст дословно
+    expect(def.indexDefinitions).toEqual([
+      { name: "PK_chat_sessions", kind: "PrimaryKey", columns: ["id"] }, // имя без явного <name>: — по примеру схемы @AR: <ПРЕФИКС>_<tableName>
+      { name: "uq_session", kind: "Unique", columns: ["session_id", "user_id"] },
+    ]);
+    expect(indexDefinitionOf("IX_user_id: user_id")).toBeNull();
+    expect(indexDefinitionOf("plain")).toBeNull();
+  });
+
+  it("Draft без PK/UNIQUE проходит Start/SaveDraft; Publish без identity-индекса → 400 (вердикт AR 3bc1a7dd)", async () => {
+    const noIdentity = fullMv({ views: [{ ...fullMv().views[0], indexes: [{ _id: "i", text: "IX_user_id: user_id" }] }] });
+    const a = (await saveMaterializedView(noIdentity, Opts())).next;
+    expect(a._apiStatus).toBe("Draft");
+    const b = (await saveMaterializedView({ ...a, contextName: "Chat2" }, Opts())).next;
+    expect(b._apiVersion).toBe(2); // Draft сохраняется без identity-индекса
+    await expect(executeMvCommand("publish", b, Opts())).rejects.toMatchObject({ status: 400, reasons: expect.arrayContaining([expect.stringMatching(/requires a PK or UNIQUE index/)]) });
+    // добавили PK → Publish проходит
+    const withPk = { ...b, views: b.views.map((v) => ({ ...v, indexes: [...v.indexes, { _id: "pk", text: "PK: id" }] })) };
+    const c = (await saveMaterializedView(withPk, Opts())).next;
+    expect((await executeMvCommand("publish", c, Opts())).next._apiStatus).toBe("Published");
   });
 });
 

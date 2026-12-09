@@ -70,6 +70,28 @@ export function viewKeyOf(view) {
 
 const COLUMN_FIELDS = ["column", "dbType", "source", "queryDto"];
 
+/** Структурированный индекс — ТОЛЬКО для явного префикса legacy-нотации (вердикт @AR 3bc1a7dd / fd65000). */
+const INDEX_PREFIXES = [["PK:", "PrimaryKey"], ["UNIQUE:", "Unique"]];
+
+/**
+ * «PK: id» → { name: PK_<tableName>, kind: PrimaryKey, columns: [...] };
+ * «UNIQUE: uq_name: col1, col2» → { name: uq_name, kind: Unique, columns: [...] }.
+ * Имя без явного `<name>:` — по примеру схемы @AR: `<ПРЕФИКС>_<tableName>`. Без явного префикса → null (вид не выдумывается).
+ */
+export function indexDefinitionOf(text, tableName = "") {
+  const t = String(text ?? "").trim();
+  for (const [prefix, kind] of INDEX_PREFIXES) {
+    if (t.toUpperCase().startsWith(prefix)) {
+      const rest = t.slice(prefix.length).trim();
+      const explicit = rest.match(/^([A-Za-z_][\w]*)\s*:\s*(.+)$/);
+      const name = explicit ? explicit[1] : `${prefix.replace(":", "")}_${tableName}`;
+      const cols = explicit ? explicit[2] : rest;
+      return { name, kind, columns: cols.split(",").map((c) => c.trim()).filter(Boolean) };
+    }
+  }
+  return null;
+}
+
 /** View формы → viewDefinition схемы; свободный/частичный текст → sourceFields (вне canonical). */
 export function viewToDefinition(view) {
   const def = {
@@ -82,6 +104,9 @@ export function viewToDefinition(view) {
     projections: [],
     indexes: (view.indexes || []).map((i) => i.text).filter((t) => t.trim()),
   };
+  // Структурированные определения — только для явных префиксов PK:/UNIQUE:; текст остаётся в indexes[]
+  const indexDefinitions = def.indexes.map((t) => indexDefinitionOf(t, view.tableName)).filter(Boolean);
+  if (indexDefinitions.length) def.indexDefinitions = indexDefinitions;
   const source = [];
   for (const c of view.columns || []) {
     if (isBlankRow(c)) continue;
@@ -232,7 +257,13 @@ const ENGINE_CFG = {
   },
   // Draft: идентичность существующих Views не меняется молча (§3) — rename/удаление → 400 (замечание @AR 74dd1bc0)
   validateDraft: (next, existing) => validateViewIdentity(next.views, existing),
-  validatePublish: (d) => validateViews(d.views),
+  // Publish — полный документ: identity-индекс (PrimaryKey/Unique) обязателен для каждой View (вердикт @AR 3bc1a7dd);
+  // Draft без PK/UNIQUE проходит Start/SaveDraft
+  validatePublish: (d) => [
+    ...validateViews(d.views),
+    ...(d.views || []).filter((v) => !(v.indexDefinitions || []).some((i) => i.kind === "PrimaryKey" || i.kind === "Unique"))
+      .map((v) => `view '${v.viewKey}' requires a PK or UNIQUE index to publish`),
+  ],
 };
 
 let store = null;
