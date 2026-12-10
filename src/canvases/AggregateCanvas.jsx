@@ -1,4 +1,5 @@
-import { Section, Input, TextArea, DynTable, DynList } from "../components";
+import { Section, Input, TextArea, DynList } from "../components";
+import CardsSection from "../components/CardsSection";
 import ValueObjectsSection from "./ValueObjectsSection";
 
 export default function AggregateCanvas({ data, setData }) {
@@ -35,16 +36,18 @@ export default function AggregateCanvas({ data, setData }) {
         </div>
       </Section>
 
-      {/* Row 2 */}
+      {/* Row 2 — карточки + модальные окна (FE-017, пожелание владельца) */}
       <Section title="3. State Transitions" color="indigo" hint="Переходы состояний">
-        <DynTable
-          columns={[
-            { key: "from", label: "Из", placeholder: "State A" },
-            { key: "command", label: "Команда", placeholder: "[Command]" },
-            { key: "to", label: "В", placeholder: "State B" },
-          ]}
+        <CardsSection
           rows={data.transitions}
           setRows={set("transitions")}
+          addLabel="+ Переход"
+          summary={(t) => `${t.from || "?"} —[${t.command || "?"}]→ ${t.to || "?"}`}
+          fields={[
+            { key: "from", label: "Из (состояние)", placeholder: "State A" },
+            { key: "command", label: "Команда", placeholder: "[Command]" },
+            { key: "to", label: "В (состояние)", placeholder: "State B" },
+          ]}
         />
       </Section>
       <Section title="4. Enforced Invariants" color="rose" hint="Обязательные инварианты">
@@ -69,15 +72,16 @@ export default function AggregateCanvas({ data, setData }) {
         span={2}
         hint="Обрабатываемые команды → вход для Command API"
       >
-        <DynTable
-          columns={[
+        <CardsSection
+          rows={data.commands}
+          setRows={set("commands")}
+          addLabel="+ Команда"
+          summary={(c) => `${c.name || "?"}${c.inputVo ? ` (${c.inputVo})` : ""}${c.description ? ` — ${c.description}` : ""}`}
+          fields={[
             { key: "name", label: "Команда", placeholder: "CommandName" },
             { key: "inputVo", label: "Входные VO", placeholder: "Root, Message" },
             { key: "description", label: "Описание", placeholder: "Что делает" },
           ]}
-          rows={data.commands}
-          setRows={set("commands")}
-          addLabel="+ Команда"
         />
       </Section>
       <Section title="8. Throughput" color="slate">
@@ -103,15 +107,16 @@ export default function AggregateCanvas({ data, setData }) {
         span={2}
         hint="Порождаемые события → вход для Materialized Views"
       >
-        <DynTable
-          columns={[
+        <CardsSection
+          rows={data.events}
+          setRows={set("events")}
+          addLabel="+ Событие"
+          summary={(e) => `${e.name || "?"}${e.changedVo ? ` ← ${e.changedVo}` : ""}${e.when ? ` · ${e.when}` : ""}`}
+          fields={[
             { key: "name", label: "Событие", placeholder: "EventName" },
             { key: "changedVo", label: "Изменённые VO", placeholder: "Root, Message" },
             { key: "when", label: "Когда", placeholder: "После CommandName" },
           ]}
-          rows={data.events}
-          setRows={set("events")}
-          addLabel="+ Событие"
         />
       </Section>
       <Section title="9. Size" color="slate">
