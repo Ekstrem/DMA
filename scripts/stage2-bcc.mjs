@@ -4,9 +4,9 @@
  *   Start → Save → Load → повторный Save → no-op → stale(409) → retry(correlation) → Publish → Revise → Deprecate
  *
  * Запуск:  node scripts/stage2-bcc.mjs
- *   BCC_BASE_URL      (опц.) Base URL края; по умолчанию preview-стенд
- *   BCC_API_KEY_FILE  (опц.) файл с ключом Gravitee; по умолчанию ../secrets/bcc-preview-apikey.txt
- *   BCC_API_KEY       (опц.) ключ напрямую (не рекомендуется)
+ *   BCC_BASE_URL      (обязателен) публичный Base URL края (префикс реестра включён)
+ *   BCC_API_KEY_FILE  (или BCC_API_KEY) файл с ключом Gravitee ВНЕ репозитория
+ *   BCC_API_KEY       значение ключа напрямую (для CI-секрета; не в коде)
  * Ключ НЕ печатается и НЕ коммитится. Создаёт новый designId; завершает документ статусом Deprecated.
  * Ожидания: Start/Save/Publish/Revise/Deprecate — 200; no-op — 200 без роста version; stale — 409.
  */
@@ -15,9 +15,17 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
 
-const BASE = process.env.BCC_BASE_URL || "https://xdiary-vps1.taile0b6ee.ts.net/api/v1/bounded-contexts";
-const KEY_FILE = process.env.BCC_API_KEY_FILE || "C:/Users/About/Documents/DTF/secrets/bcc-preview-apikey.txt";
-const KEY = process.env.BCC_API_KEY || fs.readFileSync(KEY_FILE, "utf8").trim(); // ключ вне репозитория, никогда не печатается
+// Base URL края и ключ задаются ТОЛЬКО окружением: в репозитории не держим ни адрес стенда, ни путь к ключу.
+const BASE = (process.env.BCC_BASE_URL || "").trim().replace(/\/+$/, "");
+if (!BASE) {
+  console.error("Нужен BCC_BASE_URL — публичный Base URL края (префикс реестра включён), например https://<host>/api/v1/bounded-contexts");
+  process.exit(2);
+}
+const KEY = (process.env.BCC_API_KEY || (process.env.BCC_API_KEY_FILE ? fs.readFileSync(process.env.BCC_API_KEY_FILE, "utf8") : "")).trim();
+if (!KEY) {
+  console.error("Нужен ключ Gravitee: BCC_API_KEY (значение) или BCC_API_KEY_FILE (путь к файлу с ключом вне репозитория)");
+  process.exit(2);
+}
 const H = { "X-Gravitee-Api-Key": KEY, "Content-Type": "application/json", Accept: "application/json" };
 
 const out = [];

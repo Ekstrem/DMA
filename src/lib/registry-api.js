@@ -169,7 +169,8 @@ export function mockDocument(item) {
  * Без live-режима — снимок живого реестра (FE-011): те же документы, что на стенде, без сети и ключей.
  */
 
-/** Реестр: live → GET {base}?…, иначе снимок + демо Chat. Форма CanvasListResponse в обоих режимах. */export async function listCanvases(params = {}) {
+/** Реестр: live → GET {base}?…, иначе снимок + демо Chat. Форма CanvasListResponse в обоих режимах. */
+export async function listCanvases(params = {}) {
   if (!isLiveMode()) return listSnapshot(params);
   const qs = new URLSearchParams(
     Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")
