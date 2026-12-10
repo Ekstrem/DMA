@@ -72,6 +72,45 @@ async function getJson(path) {
   return res.json();
 }
 
+/* ── Доступность записи (FE-001 этап 2): спрашиваем ШЛЮЗ, а не угадываем ────────────
+ * Preview-стенд был GET-only (FE-007) — клиент блокировал write плашкой. После открытия
+ * write-маршрутов (DO-002) тот же клиент должен писать, не меняя интерфейс.
+ *
+ * Признак — ПРОБНЫЙ POST с заведомо неполным телом `{}`: сервис отвечает 400 на валидации,
+ * ничего не создавая. 400/409/422/2xx ⇒ запрос дошёл до сервиса (write открыт);
+ * 401/403 ⇒ нет доступа; 404/405/501 ⇒ write закрыт шлюзом.
+ *
+ * Почему не preflight OPTIONS: `Access-Control-Allow-Methods` не входит в CORS-safelist и не
+ * экспонируется шлюзом (Expose-Headers: content-type, www-authenticate) — из браузера JS его
+ * не видит, OPTIONS-probe всегда давал false. Проверено на живом стенде 2026-12-10.
+ * Кэш на сессию: один запрос, не на каждое действие. force=true — перепроверить.
+ */
+
+let writeSupportCache = null;
+
+/** true — шлюз принимает POST (write открыт); false — только чтение. Не-live режим → false. */
+export async function probeWriteSupport({ force = false } = {}) {
+  if (!isLiveMode()) return false;
+  if (writeSupportCache !== null && !force) return writeSupportCache;
+  const { baseUrl, apiKey } = getSettings();
+  try {
+    const res = await fetch(baseUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", "X-Gravitee-Api-Key": apiKey },
+      body: "{}", // неполное тело: 400 на валидации, документ не создаётся
+    });
+    writeSupportCache = [200, 201, 400, 409, 422].includes(res.status);
+  } catch {
+    writeSupportCache = false; // сеть/CORS недоступны — считаем read-only, не роняем UI
+  }
+  return writeSupportCache;
+}
+
+/** Сбросить кэш (тесты, смена Base URL). */
+export function resetWriteSupportCache() {
+  writeSupportCache = null;
+}
+
 /* ── Маппинг CanvasDetailResponse → initBC (3-command-api §4) ─── */
 
 const CLASSIFICATION_REV = { Core: "core", Supporting: "supporting", Generic: "generic" };

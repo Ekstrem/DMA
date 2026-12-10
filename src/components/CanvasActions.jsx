@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { isLiveMode } from "../lib/registry-api";
+import { useEffect, useState } from "react";
+import { isLiveMode, probeWriteSupport } from "../lib/registry-api";
 import { describeCommandError } from "../lib/commands-api";
 
 /**
@@ -12,7 +12,15 @@ export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDepre
   const [busy, setBusy] = useState(null);
   const [reason, setReason] = useState("");
   const live = isLiveMode();
-  const readOnly = live; // preview stand: write → 405 на шлюзе, не вызываем
+  // writeSupport: null — проверяем, true — шлюз принимает POST, false — только чтение
+  const [writeSupport, setWriteSupport] = useState(live ? null : false);
+  useEffect(() => {
+    if (!live) return undefined;
+    let alive = true;
+    probeWriteSupport().then((ok) => { if (alive) setWriteSupport(ok); });
+    return () => { alive = false; };
+  }, [live]);
+  const readOnly = live ? writeSupport !== true : false; // до ответа шлюза — блокируем (безопасно)
   const status = bc._apiStatus || (bc._apiId ? "Draft" : null);
   const canPublish = status === "Draft" && bc._apiId;
   const canRevise = status === "Published";
@@ -54,8 +62,8 @@ export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDepre
       </span>
       <span className="flex-1" />
       {readOnly && (
-        <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 text-xs font-medium" title="Write-маршруты откроет @DO (DO-002)">
-          read-only preview — сохранение недоступно
+        <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 text-xs font-medium" title={writeSupport === null ? "Проверяю доступность записи на шлюзе (preflight OPTIONS)" : "Шлюз принимает только GET — запись недоступна"}>
+          {writeSupport === null ? "проверяю запись…" : "read-only: шлюз принимает только GET"}
         </span>
       )}
       <button

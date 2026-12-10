@@ -11,12 +11,13 @@ const browserGlobals = {
   fetch: "readonly", localStorage: "readonly", crypto: "readonly",
   setTimeout: "readonly", clearTimeout: "readonly", console: "readonly",
   URLSearchParams: "readonly", URL: "readonly", Blob: "readonly",
-  document: "readonly", window: "readonly",
+  document: "readonly", window: "readonly", location: "readonly",
 };
 
 const vitestGlobals = {
   describe: "readonly", it: "readonly", expect: "readonly",
   beforeEach: "readonly", afterEach: "readonly", vi: "readonly",
+  Response: "readonly", Request: "readonly", Headers: "readonly", // node 18+ global (мок fetch)
 };
 
 // «Убрать поля из объекта» — идиома rest destructuring; игнорировать исключаемые имена
