@@ -61,6 +61,12 @@ for (const spec of SNAPSHOTS) {
       // FE-013 (канон @AR 3da21864): project ∈ {XDiary, Chat, null}; subdomain — string|null, ≤120
       if ("project" in d && d.project !== null && !["XDiary", "Chat"].includes(d.project)) errors.push(`items[${i}] (${d.name}): project='${d.project}' не из {XDiary, Chat, null}`);
       if ("subdomain" in d && d.subdomain !== null && (typeof d.subdomain !== "string" || d.subdomain.length > 120)) errors.push(`items[${i}] (${d.name}): subdomain должен быть string|null, ≤120`);
+      // ADR-002 (@AR dadc8c4): verification — null (не проверялся) либо object; заполняется ТОЛЬКО проверкой, ничем не подставляем.
+      if ("verification" in d && d.verification !== null) {
+        const v = d.verification;
+        const okObject = typeof v === "object" && !Array.isArray(v) && ["consistent", "drift", "unverifiable"].includes(v?.result);
+        if (!okObject) errors.push(`items[${i}] (${d.name}): verification должен быть null либо object с result ∈ {consistent, drift, unverifiable}`);
+      }
     });
   } else {
     // «как есть» (6cca7d9e): секции в sourceText, каноническую структуру подтверждает человек — не выдумываем
@@ -76,6 +82,18 @@ for (const spec of SNAPSHOTS) {
   // Ключ ищем как ЗНАЧЕНИЕ, похожее на секрет (длинная случайная строка после apiKey/token/authorization),
   // а не как упоминание слова: в канвасах домена «apiKey» — имя поля Garmin Gateway (текст, не секрет).
   delete snap.source;
+  // stale — пометка @AR «снят ДО …» (@LM 23b5d075, @AR d49b4287). Норма: НЕ переносить молча.
+  // Разбор идёт в самих данные отдельным полем с ОГРАНЧЕННОЙ формой (reason, since) — реестр
+  // показывает метку «снимок устарел · <причина>», владелец не принимает старые статусы за актуальные.
+  // Из items ничего не вычитываем; после пересъёма @DO (stale удалён) метка исчезает сама.
+  // Служебная причина (имена прогонов, SHA, инструменты, роли) — внутренняя кухня петли: на Pages не идёт.
+  // В данных только машиночитаемый флаг {stale:true, since}; полная причина — в console.warn (консоль разработчика).
+  const staleSrc = snap.stale && typeof snap.stale === "object" ? snap.stale : null;
+  const staleNote = staleSrc ? { stale: true, since: String(staleSrc.since ?? "").slice(0, 40) } : null;
+  delete snap.stale;
+  if (staleNote) {
+    console.warn(`snapshot[${spec.name}]: ВНИМАНИЕ — снимок устарел (${String(staleSrc.reason ?? "причина не указана")}). Реестр покажет метку «снимок устарел»; причина в данные не переносится. Переснимите (@DO, b7a77f67).`);
+  }
   const cleaned = JSON.stringify(snap);
   const leaks = FORBIDDEN_HOSTS.flatMap((re) => cleaned.match(re) || []);
   if (leaks.length) errors.push(`в снимке остался URL стенда (${leaks.length} вхождений: ${[...new Set(leaks)].join(", ")})`);
@@ -100,7 +118,8 @@ for (const spec of SNAPSHOTS) {
 
   const out = path.resolve(OUT_DIR, path.basename(spec.out));
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(out, JSON.stringify(stable({ ...snap, generatedFrom: path.basename(src) })) + "\n", "utf8");
+  const payload = { ...snap, ...(staleNote ? { stale: staleNote } : {}), generatedFrom: path.basename(src) };
+  fs.writeFileSync(out, JSON.stringify(stable(payload)) + "\n", "utf8");
   console.log(`snapshot[${spec.name}]: ${items.length} → ${path.relative(DMA, out) || out} (fetchedAt ${snap.fetchedAt}, URL стенда удалён, ключей нет)`);
 }
 process.exit(failed ? 1 : 0);

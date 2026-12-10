@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { Section } from "../components";
 import { listCanvases, isLiveMode } from "../lib/registry-api";
-import { SNAPSHOT_META } from "../lib/snapshot-api";
-import { registryModeLabel, groupByProject, classificationLabelOf } from "../lib/registry-flow";
+import { SNAPSHOT_META, SNAPSHOT_STALE } from "../lib/snapshot-api";
+import { registryModeLabel, groupByProject, classificationLabelOf, staleLabel, staleHint } from "../lib/registry-flow";
 import RegistrySettings from "./RegistrySettings";
 
 /**
@@ -105,6 +105,14 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
           {!live && (
             <span className="text-slate-400 text-xs" title="Снимок preview-стенда: те же документы, без ключей и сети. Обновление: npm run snapshot">
               — те же документы, что на стенде
+            </span>
+          )}
+          {!live && staleLabel(SNAPSHOT_STALE) && (
+            <span
+              className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-xs font-medium"
+              title={staleHint(SNAPSHOT_STALE)}
+            >
+              ⚠ {staleLabel(SNAPSHOT_STALE)}
             </span>
           )}
           {designId && (

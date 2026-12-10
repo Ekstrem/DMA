@@ -212,3 +212,16 @@ export function classificationLabelOf(item) {
   const c = String(item?.classification ?? "").trim();
   return c || null;
 }
+
+/** Короткая метка устаревшего снимка для плашки: «снимок устарел · до миграции»; null, если снимок актуален. Полную причину даёт staleReason. */
+export function staleLabel(stale) {
+  if (!stale || typeof stale !== "object") return null;
+  return "снимок устарел · статусы не актуальны";
+}
+
+/** Подсказка к метке — фиксированный текст (@AR b92686c2): без служебной причины (прогоны/SHA/инструменты — не на Pages). */
+export function staleHint(stale) {
+  if (!stale || typeof stale !== "object") return "";
+  const since = String(stale.since ?? "").trim();
+  return `Снимок снят до последней миграции — статусы на этой странице НЕ актуальны; актуальные — в живом реестре.${since ? ` (пометка с ${since})` : ""}`;
+}
