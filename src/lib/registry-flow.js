@@ -212,3 +212,15 @@ export function classificationLabelOf(item) {
   const c = String(item?.classification ?? "").trim();
   return c || null;
 }
+
+/** Короткая метка устаревшего снимка для плашки: «снимок устарел · до миграции»; null, если снимок актуален. Полную причину даёт staleReason. */
+export function staleLabel(stale) {
+  if (!stale || typeof stale !== "object") return null;
+  return "снимок устарел · статусы не актуальны";
+}
+
+/** Полная причина устаревания (для подсказки/ title), обрезана до 300 символов. */
+export function staleReason(stale) {
+  if (!stale || typeof stale !== "object") return "";
+  return String(stale.reason ?? "").trim().slice(0, 300);
+}

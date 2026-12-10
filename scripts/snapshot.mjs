@@ -82,9 +82,17 @@ for (const spec of SNAPSHOTS) {
   // Ключ ищем как ЗНАЧЕНИЕ, похожее на секрет (длинная случайная строка после apiKey/token/authorization),
   // а не как упоминание слова: в канвасах домена «apiKey» — имя поля Garmin Gateway (текст, не секрет).
   delete snap.source;
-  // stale — метаданные @AR для Loop («снят до …»), не документ: в демо-данные Pages не идёт.
-  // Если снимок устарел, Pages честно показывает его как есть (fetchedAt в метке), а не причину.
+  // stale — пометка @AR «снят ДО …» (@LM 23b5d075, @AR d49b4287). Норма: НЕ переносить молча.
+  // Разбор идёт в самих данные отдельным полем с ОГРАНЧЕННОЙ формой (reason, since) — реестр
+  // показывает метку «снимок устарел · <причина>», владелец не принимает старые статусы за актуальные.
+  // Из items ничего не вычитываем; после пересъёма @DO (stale удалён) метка исчезает сама.
+  const staleNote = snap.stale && typeof snap.stale === "object"
+    ? { reason: String(snap.stale.reason ?? "").slice(0, 300), since: String(snap.stale.since ?? "").slice(0, 40) }
+    : null;
   delete snap.stale;
+  if (staleNote) {
+    console.warn(`snapshot[${spec.name}]: ВНИМАНИЕ — снимок устарел (${staleNote.reason || "причина не указана"}). Реестр покажет метку; переснимите (@DO, b7a77f67).`);
+  }
   const cleaned = JSON.stringify(snap);
   const leaks = FORBIDDEN_HOSTS.flatMap((re) => cleaned.match(re) || []);
   if (leaks.length) errors.push(`в снимке остался URL стенда (${leaks.length} вхождений: ${[...new Set(leaks)].join(", ")})`);
@@ -109,7 +117,8 @@ for (const spec of SNAPSHOTS) {
 
   const out = path.resolve(OUT_DIR, path.basename(spec.out));
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  fs.writeFileSync(out, JSON.stringify(stable({ ...snap, generatedFrom: path.basename(src) })) + "\n", "utf8");
+  const payload = { ...snap, ...(staleNote ? { stale: staleNote } : {}), generatedFrom: path.basename(src) };
+  fs.writeFileSync(out, JSON.stringify(stable(payload)) + "\n", "utf8");
   console.log(`snapshot[${spec.name}]: ${items.length} → ${path.relative(DMA, out) || out} (fetchedAt ${snap.fetchedAt}, URL стенда удалён, ключей нет)`);
 }
 process.exit(failed ? 1 : 0);

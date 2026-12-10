@@ -10,9 +10,9 @@ import { fileURLToPath } from "node:url";
  * Каждый тест = пункт «Критерии приёмки» карточки FE-011.
  */
 
-import { listSnapshot, getSnapshotCanvas, snapshotLabel, SNAPSHOT_META, SNAPSHOT_DOCUMENTS, DEMO_CHAT } from "../lib/snapshot-api";
+import { listSnapshot, getSnapshotCanvas, snapshotLabel, SNAPSHOT_META, SNAPSHOT_DOCUMENTS, DEMO_CHAT, SNAPSHOT_STALE } from "../lib/snapshot-api";
 import { listCanvases, getCanvas, detailToBcState, RegistryError } from "../lib/registry-api";
-import { registryModeLabel } from "../lib/registry-flow";
+import { registryModeLabel, staleLabel, staleReason } from "../lib/registry-flow";
 
 const DMA = path.resolve(fileURLToPath(new URL("../", import.meta.url)), "..");
 
@@ -285,22 +285,42 @@ describe("К1 (агрегаты): вкладка показывает 14 агр�
 });
 
 describe("FE-013/ADR-002: snapshot переносит только документ, не метаданные Loop", () => {
-  it("stale (метаданные @AR «снят до…») НЕ попадает в демо-данные — как source", () => {
+  it("stale (@LM 23b5d075 / @AR d49b4287): переносится ЯВНО ограниченной формой {reason, since}, не молча; без stale — ключа нет", () => {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dma-snap-stale-"));
-    try {
+    const run = (top) => {
       const src = path.join(tmp, "src"), out = path.join(tmp, "out");
+      fs.rmSync(src, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
       fs.mkdirSync(path.join(src, "docs/arch/design/migration/snapshot"), { recursive: true });
       const doc = { id: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", designId: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", name: "X", status: "Draft", version: 1, inbound: [], outbound: [], language: [], decisions: [], assumptions: [], relationships: [], sourceFields: {} };
-      fs.writeFileSync(path.join(src, "docs/arch/design/migration/snapshot/bcc-registry.snapshot.json"), JSON.stringify({ fetchedAt: "2026-12-10T07:48:49+00:00", count: 1, items: [doc], stale: { reason: "Снят ДО повтора DO-007", since: "2026-12-10T11:11Z" } }));
+      fs.writeFileSync(path.join(src, "docs/arch/design/migration/snapshot/bcc-registry.snapshot.json"), JSON.stringify({ fetchedAt: "2026-12-10T07:48:49+00:00", count: 1, items: [doc], ...top }));
       fs.writeFileSync(path.join(src, "docs/arch/design/migration/snapshot/adc-aggregates.snapshot.json"), JSON.stringify({ artifact: "aggregate-design-canvas", fetchedAt: "2026-12-10T07:44:34+00:00", count: 1, items: [{ contextName: "C", aggregateName: "A", profile: null, sectionNames: ["1. Name"], sourceText: { "1. Name": "x" } }] }));
       execFileSync(process.execPath, [path.resolve(DMA, "scripts/snapshot.mjs")], { cwd: DMA, stdio: "pipe", env: { ...process.env, SNAPSHOT_DIR: src, SNAPSHOT_OUT: out } });
-      const written = JSON.parse(fs.readFileSync(path.join(out, "bcc-snapshot.json"), "utf8"));
-      expect("stale" in written).toBe(false);
-      expect("source" in written).toBe(false);
-      expect(written.items[0].status).toBe("Draft"); // статус показывается как есть, причина устаревания — не в данных
+      return JSON.parse(fs.readFileSync(path.join(out, "bcc-snapshot.json"), "utf8"));
+    };
+    try {
+      // снимок устарел: ключ stale ЕСТЬ, только reason+since (ничего лишнего), причина сохранена
+      const stale = run({ stale: { reason: "Снят ДО повтора DO-007: живой реестр 12 Published / 4 Draft", since: "2026-12-10T11:11Z", internal: "не должно переноситься" } });
+      expect(stale.stale).toEqual({ reason: "Снят ДО повтора DO-007: живой реестр 12 Published / 4 Draft", since: "2026-12-10T11:11Z" });
+      expect(stale.stale).not.toHaveProperty("internal");
+      expect(stale.items[0].status).toBe("Draft"); // статус как есть — не подменяется
+      // снимок актуален (после пересъёма @DO): ключа stale НЕТ — метка в реестре исчезает
+      const fresh = run({});
+      expect("stale" in fresh).toBe(false);
+      expect("source" in fresh).toBe(false);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it("реестр: метка «снимок устарел» показывается при SNAPSHOT_STALE и не показывается без него", () => {
+    // сам текущий снимок помечен @AR (6821cf1) — метка обязана быть видна ДО пересъёма
+    expect(SNAPSHOT_STALE).not.toBeNull();
+    expect(staleLabel(SNAPSHOT_STALE)).toBe("снимок устарел · статусы не актуальны");
+    expect(staleReason(SNAPSHOT_STALE)).toMatch(/DO-007/);
+    // после пересъёма @DO (stale удалён) — метка исчезает
+    expect(staleLabel(null)).toBeNull();
+    expect(staleLabel(undefined)).toBeNull();
+    expect(staleReason(null)).toBe("");
   });
 
   it("verification (ADR-002): null проходит; object с result ∈ {consistent, drift, unverifiable} проходит; иное — отказ", () => {

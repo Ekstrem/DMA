@@ -12,6 +12,8 @@
 import snapshot from "../data/bcc-snapshot.json";
 
 export const SNAPSHOT_META = { fetchedAt: snapshot.fetchedAt, count: snapshot.count, generatedFrom: snapshot.generatedFrom };
+/** Пометка «снимок устарел» (@LM 23b5d075, @AR d49b4287): {reason, since} | null. Реестр показывает метку, статусы не выдаются за актуальные. */
+export const SNAPSHOT_STALE = snapshot.stale && typeof snapshot.stale === "object" ? snapshot.stale : null;
 export const SNAPSHOT_DOCUMENTS = snapshot.items;
 
 /** Демо-набор 5 вкладок (demo-data.js) — единственный контекст, у которого есть Aggregate/Command/Query/MV. */
