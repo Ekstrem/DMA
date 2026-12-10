@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { Section } from "../components";
 import { listCanvases, isLiveMode } from "../lib/registry-api";
 import { SNAPSHOT_META } from "../lib/snapshot-api";
-import { registryModeLabel } from "../lib/registry-flow";
+import { registryModeLabel, groupBySubdomain } from "../lib/registry-flow";
 import RegistrySettings from "./RegistrySettings";
 
 /**
@@ -63,6 +63,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
   };
 
   const items = state.data?.items ?? [];
+  const groups = groupBySubdomain(items);
   const total = state.data?.total ?? 0;
   const err = state.error;
 
@@ -93,7 +94,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
 
         <div className="mb-3 flex items-center gap-2 text-xs">
           {live ? (
-            <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-medium" title="Read-only preview stand через Gravitee: только GET, write заблокирован на шлюзе">
+            <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-medium" title="Реестр через Gravitee; доступность записи определяется шлюзом (preflight OPTIONS)">
               {registryModeLabel(true)}
             </span>
           ) : (
@@ -134,35 +135,45 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
             <table className="w-full text-sm">
               <thead className="bg-slate-50">
                 <tr>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-500">Имя</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-500">Субдомен / контекст</th>
                   <th className="px-3 py-2 text-left text-xs font-medium text-slate-500">Статус</th>
                   <th className="px-3 py-2 text-left text-xs font-medium text-slate-500">Версия</th>
                   <th className="px-3 py-2 text-left text-xs font-medium text-slate-500">Обновлён</th>
                   <th className="px-3 py-2 text-right text-xs font-medium text-slate-500"></th>
                 </tr>
               </thead>
-              <tbody>
-                {items.map((item) => (
-                  <tr
-                    key={item.designId}
-                    className={`border-t border-slate-100 hover:bg-slate-50 ${item.designId === designId ? "bg-amber-50" : ""}`}
-                  >
-                    <td className="px-3 py-2 font-medium">{item.name}</td>
-                    <td className="px-3 py-2">{statusBadge(item.status)}</td>
-                    <td className="px-3 py-2 text-slate-500">{item.version}</td>
-                    <td className="px-3 py-2 text-slate-400 text-xs">{item.updatedAt}</td>
-                    <td className="px-3 py-2 text-right">
-                      <button
-                        onClick={() => handleSelect(item)}
-                        disabled={busyId === item.id}
-                        className="px-2 py-1 text-xs rounded bg-indigo-100 hover:bg-indigo-200 disabled:bg-slate-100 disabled:text-slate-400 text-indigo-700 font-medium"
-                      >
-                        {busyId === item.id ? "Загрузка…" : "Выбрать"}
-                      </button>
+              {/* Группировка по субдоменам (пожелание владельца 2026-12-10): Core → Supporting → Generic → не указан → демо.
+                  Один tbody на группу — валидный HTML; заголовок группы виден и при поиске (пустые группы не рисуются). */}
+              {groups.map((g) => (
+                <tbody key={g.key}>
+                  <tr className="border-t border-slate-200 bg-slate-100/70">
+                    <td colSpan={5} className="px-3 py-1.5">
+                      <span className="text-xs font-semibold text-slate-600">{g.title}</span>
+                      <span className="ml-2 text-xs text-slate-400">{g.items.length}</span>
                     </td>
                   </tr>
-                ))}
-              </tbody>
+                  {g.items.map((item) => (
+                    <tr
+                      key={item.designId}
+                      className={`border-t border-slate-100 hover:bg-slate-50 ${item.designId === designId ? "bg-amber-50" : ""}`}
+                    >
+                      <td className="px-3 py-2 font-medium">{item.name}</td>
+                      <td className="px-3 py-2">{statusBadge(item.status)}</td>
+                      <td className="px-3 py-2 text-slate-500">{item.version}</td>
+                      <td className="px-3 py-2 text-slate-400 text-xs">{item.updatedAt}</td>
+                      <td className="px-3 py-2 text-right">
+                        <button
+                          onClick={() => handleSelect(item)}
+                          disabled={busyId === item.id}
+                          className="px-2 py-1 text-xs rounded bg-indigo-100 hover:bg-indigo-200 disabled:bg-slate-100 disabled:text-slate-400 text-indigo-700 font-medium"
+                        >
+                          {busyId === item.id ? "Загрузка…" : "Выбрать"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              ))}
             </table>
           )}
         </div>
@@ -170,7 +181,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
         {state.status === "ready" && (
           <div className="mt-2 flex justify-between text-xs text-slate-400">
             <span>Всего: {total}</span>
-            {live && <span>Read-only: сохранение в API недоступно до завершения FE-001</span>}
+            {live && <span>Запись: доступность определяет шлюз (OPTIONS → POST)</span>}
           </div>
         )}
       </Section>

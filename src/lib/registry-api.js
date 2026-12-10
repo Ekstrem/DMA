@@ -72,6 +72,42 @@ async function getJson(path) {
   return res.json();
 }
 
+/* ── Доступность записи (FE-001 этап 2): спрашиваем ШЛЮЗ, а не угадываем ────────────
+ * Preview-стенд был GET-only (FE-007) — клиент блокировал write плашкой. После открытия
+ * write-маршрутов (DO-002) тот же клиент должен писать, не меняя интерфейс. Признак берём
+ * из preflight OPTIONS: Gravitee возвращает `Access-Control-Allow-Methods: GET, POST, OPTIONS`.
+ * Кэш на сессию: один запрос, не на каждое действие. force=true — перепроверить.
+ */
+
+let writeSupportCache = null;
+
+/** true — шлюз принимает POST (write открыт); false — только чтение. Не-live режим → false. */
+export async function probeWriteSupport({ force = false } = {}) {
+  if (!isLiveMode()) return false;
+  if (writeSupportCache !== null && !force) return writeSupportCache;
+  const { baseUrl } = getSettings();
+  try {
+    const res = await fetch(baseUrl, {
+      method: "OPTIONS",
+      headers: {
+        Origin: typeof location !== "undefined" ? location.origin : "http://127.0.0.1:5180",
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "content-type,x-gravitee-api-key",
+      },
+    });
+    const allow = String(res.headers.get("Access-Control-Allow-Methods") || "").toUpperCase();
+    writeSupportCache = Boolean(res.ok) && allow.includes("POST");
+  } catch {
+    writeSupportCache = false; // шлюз недоступен — считаем read-only, не роняем UI
+  }
+  return writeSupportCache;
+}
+
+/** Сбросить кэш (тесты, смена Base URL). */
+export function resetWriteSupportCache() {
+  writeSupportCache = null;
+}
+
 /* ── Маппинг CanvasDetailResponse → initBC (3-command-api §4) ─── */
 
 const CLASSIFICATION_REV = { Core: "core", Supporting: "supporting", Generic: "generic" };
@@ -130,8 +166,7 @@ export function mockDocument(item) {
  * Без live-режима — снимок живого реестра (FE-011): те же документы, что на стенде, без сети и ключей.
  */
 
-/** Реестр: live → GET {base}?…, иначе снимок + демо Chat. Форма CanvasListResponse в обоих режимах. */
-export async function listCanvases(params = {}) {
+/** Реестр: live → GET {base}?…, иначе снимок + демо Chat. Форма CanvasListResponse в обоих режимах. */export async function listCanvases(params = {}) {
   if (!isLiveMode()) return listSnapshot(params);
   const qs = new URLSearchParams(
     Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")

@@ -101,3 +101,39 @@ export function createRegistryController(app) {
     },
   };
 }
+
+/* ── Группировка вкладки 0 по субдоменам (пожелание владельца 2026-12-10) ────────────────
+ * Субдомен = стратегическая классификация контекста (PDR: Core / Supporting / Generic) —
+ * поле `classification` документа BCC. Порядок групп: Core → Supporting → Generic →
+ * «не указан» → демо-набор. Поиск/фильтр не ломает группировку: пустые группы не рисуются.
+ */
+
+export const SUBDOMAIN_ORDER = ["core", "supporting", "generic", ""];
+
+export const SUBDOMAIN_LABEL = {
+  core: "Core Domain — ядро",
+  supporting: "Supporting Subdomain — поддержка",
+  generic: "Generic Subdomain — общее",
+  "": "Субдомен не указан",
+  demo: "Демо-набор (5 вкладок)",
+};
+
+/** Ключ субдомена карточки: demo → "demo", иначе classification в нижнем регистре, неизвестное → "". */
+export function subdomainKeyOf(item) {
+  if (item?.demo) return "demo";
+  const k = String(item?.classification ?? "").trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(SUBDOMAIN_LABEL, k) && k !== "demo" ? k : "";
+}
+
+/** items → [{ key, title, items }] в каноническом порядке; пустые группы отсутствуют. */
+export function groupBySubdomain(items = []) {
+  const buckets = new Map();
+  for (const it of items) {
+    const k = subdomainKeyOf(it);
+    if (!buckets.has(k)) buckets.set(k, []);
+    buckets.get(k).push(it);
+  }
+  return [...SUBDOMAIN_ORDER, "demo"]
+    .filter((k) => buckets.has(k))
+    .map((k) => ({ key: k, title: SUBDOMAIN_LABEL[k], items: buckets.get(k) }));
+}
