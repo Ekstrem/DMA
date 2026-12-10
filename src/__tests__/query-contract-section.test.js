@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   viewToDefinition, detailToMvState, executeMvCommand, saveMaterializedView, getMaterializedView,
-  publishBlockers, publishReasons, resetMockMv, mvStateToDocument, legacyOfView,
+  publishBlockers, publishReasons, resetMockMv, mvStateToDocument,
   FILTER_OPERATORS, SORT_DIRECTIONS, INDEX_KINDS, emptyQueryContract,
 } from "../lib/mv-api";
 
@@ -46,10 +46,9 @@ describe("К1: секция читает и пишет queryContract и indexDef
     expect(def.queryContract).toEqual(QC);
     expect(def.indexDefinitions).toEqual(IDX); // не PK_chat_sessions из «PK: id», а подтверждённые человеком
     expect(def.indexes).toEqual(["PK: id"]); // исходные строки не тронуты
-    // legacy-текст больше не уходит per-view (DTO ждёт map, канон — строку): он собирается документным
-    // mvSourceFieldsOf → document.sourceFields; проверяется в mv-source-fields.test.js
-    expect("sourceFields" in def).toBe(false);
-    expect(legacyOfView(mvWithContract().views[0]).join("\n")).toContain("affected");
+    // legacy-текст по канону уходит view-level СТРОКОЙ (canon=DTO после c465ca6)
+    expect(typeof def.sourceFields).toBe("string");
+    expect(def.sourceFields).toContain("affected");
   });
 
   it("Start → Save → Load → detailToMvState: roundtrip полей секции без потерь", async () => {
