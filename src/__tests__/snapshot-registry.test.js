@@ -299,11 +299,21 @@ describe("FE-013/ADR-002: snapshot переносит только докуме�
     };
     try {
       const raw = run({ stale: { reason: "Снят ДО повтора DO-007 (run-2026-12-10-b)… migration_status.py, lm e13d505", since: "2026-12-10T11:11Z", internal: "x" } });
-      const stale = JSON.parse(raw).stale;
+      const parsed = JSON.parse(raw);
+      const stale = parsed.stale;
       expect(stale).toEqual({ stale: true, since: "2026-12-10T11:11Z" }); // только машиночитаемый флаг
-      expect(stale).not.toHaveProperty("reason");                        // служебная причина не на Pages
-      expect(stale).not.toHaveProperty("internal");
-      expect(raw).not.toMatch(/DO-007|e13d505|migration_status/);         // и нигде в файле
+      // @AR 23ceafac: reason отсутствует РЕКУРСИВНО по всему объекту stale (и по всему документу),
+      // чтобы ограниченная форма не пропустила причину вложенно (nested.reason, notes[], details{}…)
+      const keysEverywhere = (v, acc = new Set()) => {
+        if (Array.isArray(v)) v.forEach((x) => keysEverywhere(x, acc));
+        else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) { acc.add(k); keysEverywhere(x, acc); }
+        return acc;
+      };
+      expect([...keysEverywhere(stale)].sort()).toEqual(["since", "stale"]);
+      expect([...keysEverywhere(parsed)]).not.toContain("reason");
+      expect(raw).not.toMatch(/DO-007|e13d505|migration_status|run-2026-12-10/); // служебные имена нигде в файле
+      // негативный контроль самого теста: вложенная причина была бы поймана
+      expect(keysEverywhere({ stale: true, nested: { reason: "x" } })).toContain("reason");
       // снимок актуален (после пересъёма @DO): флага нет — метка исчезает сама
       const fresh = run({});
       expect("stale" in JSON.parse(fresh)).toBe(false);
