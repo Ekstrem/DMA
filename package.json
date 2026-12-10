@@ -9,6 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "snapshot": "node scripts/snapshot.mjs",
+    "check:sections-snapshot": "node scripts/check-sections-snapshot.mjs",
     "lint": "eslint src",
     "test": "vitest run",
     "test:watch": "vitest"

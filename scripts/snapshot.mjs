@@ -24,10 +24,18 @@ const OUT_DIR = process.env.SNAPSHOT_OUT ? path.resolve(process.env.SNAPSHOT_OUT
 const SNAPSHOTS = [
   { name: "bcc-registry", file: "docs/arch/design/migration/snapshot/bcc-registry.snapshot.json", out: "src/data/bcc-snapshot.json", kind: "registry" },
   { name: "adc-aggregates", file: "docs/arch/design/migration/snapshot/adc-aggregates.snapshot.json", out: "src/data/adc-snapshot.json", kind: "aggregates" },
+  // Остальные три артефакта 03-ddd — ОПЦИОНАЛЬНО, та же форма секций (contextName + sectionNames/sourceText):
+  // пока снимков нет, шаг пропускается БЕЗ ошибки (Pages живёт на том, что есть); как только @AR/@LM снимут файлы,
+  // `npm run snapshot` подхватит их тем же механизмом и вкладки 3–5 получат материализованные данные, как вкладка 2.
+  { name: "command-apis", file: "docs/arch/design/migration/snapshot/command-apis.snapshot.json", out: "src/data/cmd-snapshot.json", kind: "sections", optional: true },
+  { name: "query-apis", file: "docs/arch/design/migration/snapshot/query-apis.snapshot.json", out: "src/data/query-snapshot.json", kind: "sections", optional: true },
+  { name: "materialized-views", file: "docs/arch/design/migration/snapshot/materialized-views.snapshot.json", out: "src/data/mv-snapshot.json", kind: "sections", optional: true },
 ];
 
 const REQUIRED_DOC_FIELDS = ["id", "designId", "name", "status", "version", "inbound", "outbound", "language", "decisions", "assumptions", "relationships"];
 const REQUIRED_AGG_FIELDS = ["contextName", "aggregateName", "sectionNames", "sourceText"];
+/** Форма секций без имени артефакта (Command/Query/MV): достаточно контекста и самих секций. */
+const REQUIRED_SECTION_FIELDS = ["contextName", "sectionNames", "sourceText"];
 // Домены, которых не должно быть в данных: ts.net — туннели стендов; stand.invalid — ПЛЕЙСХОЛДЕР
 // для тестов (зарезервированный TLD), чтобы фикстуры не светили реальную топологию.
 const FORBIDDEN_HOSTS = [/ts\.net/i, /stand\.invalid/i];
@@ -38,6 +46,10 @@ let failed = false;
 for (const spec of SNAPSHOTS) {
   const src = LOOP_DIRS.map((d) => path.resolve(d, spec.file)).find((p) => fs.existsSync(p));
   if (!src) {
+    if (spec.optional) {
+      console.log(`snapshot[${spec.name}]: пропущен — файла нет (${spec.file}); необязательный снимок`);
+      continue;
+    }
     console.error(`snapshot[${spec.name}]: файл снимка не найден ни в ${LOOP_DIRS.map((d) => path.basename(d)).join(", ")}`);
     failed = true;
     continue;
@@ -67,6 +79,14 @@ for (const spec of SNAPSHOTS) {
         const okObject = typeof v === "object" && !Array.isArray(v) && ["consistent", "drift", "unverifiable"].includes(v?.result);
         if (!okObject) errors.push(`items[${i}] (${d.name}): verification должен быть null либо object с result ∈ {consistent, drift, unverifiable}`);
       }
+    });
+  } else if (spec.kind === "sections") {
+    // Command/Query/MV из 03-ddd: те же правила «как есть», но без имени артефакта агрегата
+    (items || []).forEach((a, i) => {
+      for (const k of REQUIRED_SECTION_FIELDS) if (!(k in a)) errors.push(`items[${i}] (${a?.contextName ?? "?"}): нет поля ${k}`);
+      const sections = a.sectionNames || [];
+      for (const s of sections) if (!(s in (a.sourceText || {}))) errors.push(`items[${i}] (${a.contextName}): секция «${s}» есть в sectionNames, нет в sourceText`);
+      if (!String(a.contextName ?? "").trim()) errors.push(`items[${i}]: пустой contextName`);
     });
   } else {
     // «как есть» (6cca7d9e): секции в sourceText, каноническую структуру подтверждает человек — не выдумываем
