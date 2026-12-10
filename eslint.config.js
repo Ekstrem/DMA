@@ -66,8 +66,19 @@ export default [
     languageOptions: { globals: { ...vitestGlobals } },
   },
   {
+    // тесты: globals vitest + process (execPath для запуска скриптов) и console (live-диагностика)
+    files: ["src/__tests__/**/*.js"],
+    languageOptions: { globals: { ...vitestGlobals, process: "readonly", console: "readonly" } },
+  },
+  {
     // node-скрипты запуска тестов вне vitest
     files: ["src/__tests__/**/*.mjs"],
     languageOptions: { globals: { ...vitestGlobals, console: "readonly", process: "readonly" } },
+  },
+  {
+    // node-скрипты проекта (npm run snapshot и др.): браузерные + node-глобалы, без React-правил
+    files: ["scripts/**/*.mjs"],
+    languageOptions: { globals: { ...browserGlobals, console: "readonly", process: "readonly" }, parserOptions: { ecmaFeatures: { jsx: false } } },
+    rules: { "react/jsx-uses-vars": "off", "react-hooks/rules-of-hooks": "off", "react-refresh/only-export-components": "off" },
   },
 ];

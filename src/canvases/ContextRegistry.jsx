@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { Section } from "../components";
 import { listCanvases, isLiveMode } from "../lib/registry-api";
+import { SNAPSHOT_META } from "../lib/snapshot-api";
 import { registryModeLabel } from "../lib/registry-flow";
 import RegistrySettings from "./RegistrySettings";
 
@@ -96,8 +97,13 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
               {registryModeLabel(true)}
             </span>
           ) : (
-            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 font-medium" title="Стенд не подключён: демо-данные в форме контракта">
-              {registryModeLabel(false)}
+            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium" title="Снимок preview-стенда (FE-011): реальные документы, без ключей и сети; обновляется npm run snapshot">
+              {registryModeLabel(false, SNAPSHOT_META)}
+            </span>
+          )}
+          {!live && (
+            <span className="text-slate-400 text-xs" title="Снимок preview-стенда: те же документы, без ключей и сети. Обновление: npm run snapshot">
+              — те же документы, что на стенде
             </span>
           )}
           {designId && (

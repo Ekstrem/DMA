@@ -14,6 +14,7 @@ import { createRegistryController, startCalls, registerStart, INITIAL_TAB, TAB_O
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { listCanvases, getCanvas, detailToBcState, isLiveMode, setSettings, SETTINGS_KEYS } from "../lib/registry-api";
+import { SNAPSHOT_META } from "../lib/snapshot-api";
 
 /* ── localStorage-заглушка для live-режима ─────────────────────── */
 function installStorage(init = {}) {
@@ -83,14 +84,16 @@ describe("вкладка 0 — базовый поток (демо-режим)",
   });
 
   it("Выбрать ставит designId из карточки и НЕ вызывает Start (4-query-api §6.2)", async () => {
-    const { items } = await listCanvases({ q: "Support" });
+    // реальный документ снимка (FE-011): полный → detailToBcState, тот же маппинг, что в live
+    const { items } = await listCanvases({ q: "Партнёры" });
     const s = makeState();
     const before = startCalls();
     expect(await createRegistryController(s).selectItem(items[0])).toBe(true);
     expect(s.designId).toBe(items[0].designId);
     expect(s.tab).toBe("bc");
     expect(startCalls()).toBe(before);
-    expect(s.bc.name).toBe("Support");
+    expect(s.bc.name).toBe("Партнёры (Partners)");
+    expect(s.loaded.agg).toBe(0); // реальный документ — демо других вкладок не подставляется
   });
 
   it("Выбрать Chat загружает демо-документ и все 5 канвасов", async () => {
@@ -121,7 +124,7 @@ describe("вкладка 0 — базовый поток (демо-режим)",
   it("источник в форме CanvasListResponse: total полный после фильтра, не размер страницы", async () => {
     const r = await listCanvases({ page: 1, pageSize: 1 });
     expect(r.items.length).toBe(1);
-    expect(r.total).toBe(2);
+    expect(r.total).toBe(15); // 14 реальных из снимка + демо Chat (FE-011)
     expect(r.page).toBe(1);
     expect(r.pageSize).toBe(1);
   });
@@ -157,9 +160,10 @@ describe("FE-007: реестр по GET через Gravitee", () => {
     expect(isLiveMode()).toBe(false);
   });
 
-  it("метка режима: live — «preview · live · read-only», мок — «демо-данные»", () => {
+  it("метка режима: live — «preview · live · read-only», иначе — «snapshot · <дата> · 14» (FE-011)", () => {
     expect(registryModeLabel(true)).toBe("preview · live · read-only");
-    expect(registryModeLabel(false)).toBe("демо-данные");
+    expect(registryModeLabel(false, SNAPSHOT_META)).toBe("snapshot · 2026-12-10 · 14");
+    expect(registryModeLabel(false, SNAPSHOT_META)).not.toMatch(/live|демо/i);
     expect(isLiveMode()).toBe(true); // в live-режиме метка preview показывается
   });
 

@@ -28,11 +28,13 @@ export function EXPORT_TARGET(tab) {
 }
 
 /**
- * Метка режима реестра на вкладке 0 (FE-007): live — «preview · live · read-only», мок — «демо-данные».
- * Компонент и тест используют одну функцию.
+ * Метка режима реестра на вкладке 0: live — «preview · live · read-only», иначе — снимок «snapshot · <дата> · N»
+ * (FE-011). Компонент и тест используют одну функцию.
  */
-export function registryModeLabel(live) {
-  return live ? "preview · live · read-only" : "демо-данные";
+export function registryModeLabel(live, snapshotMeta = null) {
+  if (live) return "preview · live · read-only";
+  const day = String(snapshotMeta?.fetchedAt || "").slice(0, 10);
+  return `snapshot · ${day} · ${snapshotMeta?.count ?? 0}`;
 }
 
 /** Счётчик вызовов StartCanvas: выбор не должен его увеличивать. Подключается в FE-001 (Start). */
@@ -60,25 +62,25 @@ export function createRegistryController(app) {
      */
     async selectItem(item) {
       app.setDesignId(item.designId);
-      if (isLiveMode()) {
-        try {
-          const detail = await getCanvas(item.id);
-          app.setBc(detailToBcState(detail)); // version/status — из detail, как есть
-        } catch (e) {
-          app.showToast(`Не загружен «${item.name}»: ${e.status ? `HTTP ${e.status}` : ""} ${e.message}`.trim());
-          return false;
-        }
-      } else {
-        const doc = mockDocument(item);
-        if (doc) {
-          app.setBc({ ...doc, _apiId: item.id, _designId: item.designId, _apiStatus: item.status, _apiVersion: item.version });
-          app.setAgg(demoAgg());
-          app.setCmd(demoCmd());
-          app.setMv(demoMv());
-          app.setQuery(demoQuery());
-        } else {
-          app.setBc({ ...initBC(), name: item.name, _apiId: item.id, _designId: item.designId, _apiStatus: item.status, _apiVersion: item.version });
-        }
+      // Демо Chat — единственный контекст с набором 5 вкладок (demo-data); в live не приходит с стенда
+      const demo = mockDocument(item);
+      if (demo && !isLiveMode()) {
+        app.setBc({ ...demo, _apiId: item.id, _designId: item.designId, _apiStatus: item.status, _apiVersion: item.version });
+        app.setAgg(demoAgg());
+        app.setCmd(demoCmd());
+        app.setMv(demoMv());
+        app.setQuery(demoQuery());
+        app.setTab("bc");
+        app.showToast(`Выбран демо-набор: ${item.name} (${item.status})`);
+        return true;
+      }
+      // Live (стенд) и snapshot (FE-011) — один путь: полный документ → detailToBcState (тот же маппинг)
+      try {
+        const detail = await getCanvas(item.id);
+        app.setBc(detailToBcState(detail)); // version/status — из detail, как есть
+      } catch (e) {
+        app.showToast(`Не загружен «${item.name}»: ${e.status ? `HTTP ${e.status}` : ""} ${e.message}`.trim());
+        return false;
       }
       app.setTab("bc");
       app.showToast(`Выбран дизайн: ${item.name} (${item.status})`);
