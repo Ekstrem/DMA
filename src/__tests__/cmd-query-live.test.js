@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
  */
 
 import { executeCmdCommand, loadCmdByDesignLive, cmdStateToDocument, CommandError as CmdError } from "../lib/cmd-api";
-import { executeQueryCommand, loadQueryByDesignLive, queryStateToDocument, CommandError as QueryError } from "../lib/query-api";
+import { executeQueryCommand, loadQueryByDesignLive, queryStateToDocument } from "../lib/query-api";
 import { SETTINGS_KEYS } from "../lib/registry-api";
 import { initCmd, initQuery } from "../lib/schema";
 
