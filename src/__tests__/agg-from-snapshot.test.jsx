@@ -48,8 +48,8 @@ describe("К1: агрегат Message из снимка раскладывает
     expect(state.policies).toHaveLength(4);
     expect(state.policies[0].text).toMatch(/^Откат часов — триггер: timestamp меньше последнего в чате; действие: поднять до последний \+ 1 \+ предупредить$/);
     expect(state.commands.map((c) => c.name)).toEqual(["SendMessage", "AddAttachment", "ReadMessage"]);
-    expect(state.commands[0].inputVo).toBe("product, role, to, text, attachments?, replyTo?, extendedFields?");
-    expect(state.commands[0].description).toBe("создать сообщение");
+    expect(state.commands[0].inputVo).toBe(""); // «Входные VO» — имена VO, а не аргументы метода
+    expect(state.commands[0].description).toBe("создать сообщение — аргументы: product, role, to, text, attachments?, replyTo?, extendedFields?");
     expect(state.events.map((e) => e.name)).toEqual(["MessageSent", "AttachmentAdded", "MessageRead"]);
     expect(state.events[0].when).toBe("После SendMessage");
     expect(state.events[0].changedVo).toBe(""); // столбца «изменённые VO» в документе нет — не выдумываем

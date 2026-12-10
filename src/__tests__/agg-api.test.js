@@ -109,10 +109,13 @@ describe("К2: все поля initAgg() проходят roundtrip, включ�
     expect(aggStateToDocument(back)).toEqual(aggStateToDocument(fullAgg()));
   });
 
-  it("policies: text передаётся без выдумывания структуры (sourceText); POLICY_MAPPING явный", () => {
+  it("policies: текст уходит в sourceText, condition/action ПРИСУТСТВУЮТ пустыми (не выдумываем структуру); POLICY_MAPPING явный", () => {
     expect(POLICY_MAPPING).toBe("sourceText");
-    expect(aggStateToDocument(fullAgg()).policies).toEqual([{ sourceText: "Если сессия неактивна 30 мин → закрыть" }]);
-    expect("condition" in aggStateToDocument(fullAgg()).policies[0]).toBe(false);
+    // DTO PolicyDefinition (deny_unknown_fields) требует поля condition/action; сервис проверяет их НЕПУСТОТУ
+    // только на Publish → в Draft отправляем пустые (разбивку подтверждает человек), Publish блокируется сервисом.
+    expect(aggStateToDocument(fullAgg()).policies).toEqual([{ condition: "", action: "", sourceText: "Если сессия неактивна 30 мин → закрыть" }]);
+    expect(aggStateToDocument(fullAgg()).policies[0].condition).toBe("");
+    expect(aggStateToDocument(fullAgg()).policies[0].action).toBe("");
   });
 });
 

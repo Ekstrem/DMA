@@ -254,7 +254,10 @@ function commandsOf(aggregate) {
   const iPurpose = head.findIndex((h) => h.includes("назначение") || h.includes("описание"));
   return rows.slice(1).map((r, i) => {
     const { name, args } = methodOf(r[iMethod]);
-    return { _id: `cmd-${i}`, name, inputVo: args, description: iPurpose >= 0 ? clean(r[iPurpose]) : "" };
+    const purpose = iPurpose >= 0 ? clean(r[iPurpose]) : "";
+    // «Входные VO» — это ИМЕНА объявленных Value Objects, а не аргументы метода: подставлять аргументы
+    // нельзя (сервис отвечает «undeclared VO 'product'»). Аргументы сохраняем текстом в описании — не теряем.
+    return { _id: `cmd-${i}`, name, inputVo: "", description: args ? `${purpose}${purpose ? " — " : ""}аргументы: ${args}` : purpose };
   });
 }
 
