@@ -97,13 +97,15 @@ describe("вкладка 0 — базовый поток (демо-режим)",
     expect(s.tab).toBe("bc");
     expect(startCalls()).toBe(before);
     expect(s.bc.name).toBe("Партнёры (Partners)");
-    // Демо других вкладок НЕ подставляется. С 2026-12-10 (возврат к каркасу) вкладки 2–5 сбрасываются
-    // в форму ВЫБРАННОГО контекста: пустой агрегат и пустые Command/Query/MV с его contextName.
-    expect(s.aggV.name).toBe("");
+    // Демо других вкладок НЕ подставляется. Вкладка 2 с 2026-12-10 18:2x заполняется агрегатом КОНТЕКСТА
+    // из снимка 03-ddd (материализованное представление) — редактируемая форма, не текст документа;
+    // Command/Query/MV — пустые формы с contextName выбранного контекста.
+    expect(s.aggV.name).toBe("Partner (Партнёр)");
+    expect(s.aggV._fromSnapshot).toBe(true);
+    expect(s.aggV.transitions.length).toBeGreaterThan(0);
     for (const k of ["cmdV", "mvV", "queryV"]) {
       expect(s[k].contextName, `${k}.contextName`).toBe("Партнёры (Partners)");
     }
-    expect(s.aggV.valueObjects.every((v) => v.name === "")).toBe(true); // не demoAgg()
   });
 
   it("Выбрать Chat загружает демо-документ и все 5 канвасов", async () => {

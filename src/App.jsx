@@ -16,6 +16,7 @@ import { saveAggregateDesign, executeAggCommand } from "./lib/agg-api";
 import { saveCommandApi, executeCmdCommand } from "./lib/cmd-api";
 import { saveQueryApi, executeQueryCommand } from "./lib/query-api";
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
+import { aggStateFromSnapshot } from "./lib/agg-from-snapshot";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
 import { downloadMd } from "./lib/download";
 
@@ -54,6 +55,10 @@ export default function App({ initialTab = INITIAL_TAB }) {
   const [mv, setMv] = useState(initMV);
   const [query, setQuery] = useState(initQuery);
 
+  /* Агрегаты выбранного контекста из снимка 03-ddd (материализованное представление):
+     селектор на вкладке 2, чтобы открыть агрегат (например Message) и править его детали. */
+  const [aggOptions, setAggOptions] = useState([]);
+
   const [toast, setToast] = useState(null);
   const showToast = (msg) => {
     setToast(msg);
@@ -70,8 +75,18 @@ export default function App({ initialTab = INITIAL_TAB }) {
   /* Реестр: логика «выбрать / создать» — в registry-flow (контракт 4-query-api §2, §6) */
   const registry = createRegistryController({
     designId,
-    setDesignId, setTab, setBc, setAgg, setCmd, setMv, setQuery, showToast,
+    setDesignId, setTab, setBc, setAgg, setCmd, setMv, setQuery, showToast, setAggOptions,
   });
+
+  /* Выбор агрегата контекста: форма заполняется из документа 03-ddd (снимок), детали редактируются. */
+  const selectAggregate = (key) => {
+    const opt = aggOptions.find((o) => o.key === key);
+    const next = opt ? aggStateFromSnapshot(opt.aggregate) : null;
+    if (next) {
+      setAgg(next);
+      showToast(`Агрегат: ${next.name || key}`);
+    }
+  };
 
   const handleExport = () => {
     const key = EXPORT_TARGET(tab); // вкладка 0 (реестр) не экспортируется
@@ -244,6 +259,34 @@ export default function App({ initialTab = INITIAL_TAB }) {
               onDeprecate={(reason) => applyAggCommand("deprecate", { reason })()}
               showToast={showToast}
             />
+            {/* Агрегаты контекста из документа 03-ddd: открыть агрегат и править его детали.
+                Данные перенесены из снимка (материализованного представления) — плашка честно об этом говорит. */}
+            {(aggOptions.length > 0 || agg._fromSnapshot) && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
+                {aggOptions.length > 1 && (
+                  <label className="flex items-center gap-2 text-slate-600">
+                    Агрегат контекста:
+                    <select
+                      className="border border-slate-300 rounded-md px-2 py-1 text-xs bg-white"
+                      value={aggOptions.find((o) => o.key === agg._aggregateKey)?.key ?? aggOptions[0].key}
+                      onChange={(e) => selectAggregate(e.target.value)}
+                    >
+                      {aggOptions.map((o) => (
+                        <option key={o.key} value={o.key}>
+                          {o.key}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {aggOptions.length === 1 && <span className="text-slate-600">Агрегат: <span className="font-medium">{aggOptions[0].key}</span></span>}
+                {agg._fromSnapshot && (
+                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900" title={`Перенесено из документа ${agg._origin}; сохраните черновик, чтобы завести документ на сервере`}>
+                    заполнено из снимка 03-ddd · {agg._origin}
+                  </span>
+                )}
+              </div>
+            )}
             <AggregateCanvas data={agg} setData={setAgg} />
           </>
         )}

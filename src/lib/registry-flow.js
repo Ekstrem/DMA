@@ -18,6 +18,7 @@ import { loadAggregateByDesignLive, detailToAggState } from "./agg-api";
 import { loadMvByDesignLive, detailToMvState } from "./mv-api";
 import { loadCmdByDesignLive, detailToCmdState } from "./cmd-api";
 import { loadQueryByDesignLive, detailToQueryState } from "./query-api";
+import { firstSnapshotAggState, snapshotAggregatesOf } from "./agg-from-snapshot";
 
 /** Пустая форма ADC с createdWhen (обязателен в DTO): значение задаётся при создании формы, не при отправке. */
 const emptyAgg = () => ({ ...initAgg(), createdWhen: new Date().toISOString() });
@@ -93,6 +94,7 @@ export function createRegistryController(app) {
         app.setCmd(demoCmd());
         app.setMv(demoMv());
         app.setQuery(demoQuery());
+        app.setAggOptions?.([]);
         app.setTab("bc");
         app.showToast(`Выбран демо-набор: ${item.name} (${item.status})`);
         return true;
@@ -110,13 +112,19 @@ export function createRegistryController(app) {
         app.setCmd(fresh.cmd);
         app.setMv(fresh.mv);
         app.setQuery(fresh.query);
+        /* Агрегаты контекста из материализованного представления 03-ddd (снимок): вкладка 2 показывает
+           РЕДАКТИРУЕМУЮ форму с данными агрегата, а не пустую форму и не текст документа.
+           Если сервис отдал документ ADC (live) — он приоритетнее снимка (ниже перезапишет). */
+        const snapAggs = snapshotAggregatesOf(ctxName);
+        app.setAggOptions?.(snapAggs.map((a) => ({ key: a.aggregateName, origin: a.contextDir, aggregate: a })));
+        if (snapAggs.length) app.setAgg(firstSnapshotAggState(ctxName));
         // FE-002/003/004/005 этап 2: документы выбранного дизайна (если есть); ошибка одной вкладки не блокирует другие
         if (isLiveMode()) {
           try {
             const list = await loadAggregateByDesignLive(item.designId);
             if (list && list.length) app.setAgg(detailToAggState(list[0]));
           } catch {
-            /* остаётся пустая форма контекста */
+            /* остаётся форма из снимка */
           }
           try {
             const mvs = await loadMvByDesignLive(item.designId);
@@ -156,6 +164,7 @@ export function createRegistryController(app) {
       app.setCmd(fresh.cmd);
       app.setMv(fresh.mv);
       app.setQuery(fresh.query);
+      app.setAggOptions?.([]);
       app.setTab("bc");
       app.showToast(`Новый дизайн: ${id.slice(0, 8)}…`);
     },
