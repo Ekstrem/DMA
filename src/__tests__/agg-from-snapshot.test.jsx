@@ -100,9 +100,15 @@ describe("К3: РЕНДЕР формы с агрегатом Message (то, чт
     }
   });
 
-  it("таблица команд/событий — редактируемые поля, а не текст документа", () => {
-    expect(markup).toContain('placeholder="CommandName"');
-    expect(markup).toContain('placeholder="EventName"');
-    expect(markup).toContain('placeholder="Root, Message"');
+  // FE-017 (пожелание владельца): переходы/команды/события — карточками с модальным редактором,
+  // поэтому плейсхолдеры живут в модальном окне, а на экране — сводки карточек и кнопки
+  it("команды/события/переходы показаны карточками с кнопками правки, а не текстом документа", () => {
+    expect(markup).toContain("Изменить");
+    expect(markup).toContain("+ Команда");
+    expect(markup).toContain("+ Событие");
+    expect(markup).toContain("+ Переход");
+    expect(markup).toContain("SendMessage"); // сводка карточки команды
+    expect(markup).toContain("MessageSent"); // сводка карточки события
+    expect(markup).not.toContain('placeholder="CommandName"'); // поля — только в модальном окне
   });
 });
