@@ -43,6 +43,13 @@ const TARGETS = [
     schemas: ["StartMaterializedViewRequest", "SaveMaterializedViewDraftRequest"],
   },
   {
+    // @AR 58536dc9: проверить тот же риск «canonical как request» для BCC Start (только Start — по указанию @LM)
+    service: "bounded-context",
+    openapi: "services/bounded-context-canvas/crates/bcc-api/tests/fixtures/openapi.json",
+    dto: "services/bounded-context-canvas/crates/bcc-api/src/dto.rs",
+    schemas: ["StartCanvasRequest"],
+  },
+  {
     // ADC описывает схемы inline в путях (components.schemas отсутствует)
     service: "aggregate",
     openapi: "services/aggregate-design-canvas/crates/aggregate-design-tests/fixtures/openapi.json",
