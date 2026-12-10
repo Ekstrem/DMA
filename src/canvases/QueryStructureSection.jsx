@@ -18,6 +18,10 @@ export default function QueryStructureSection({ dto, onChange }) {
   const patch = (p) => onChange({ ...dto, ...p });
   const pag = dto._pagination ?? { page: 1, pageSize: 20, total: 0, sort: "" };
   const setPag = (p) => patch({ _pagination: { ...pag, ...p } });
+  // enum сервиса + ЛЮБОЕ уже записанное имя типа (ResponseFieldType::Named(String) допускает свои значения,
+  // например «Guid»): иначе select показал бы «—» и сохранение молча потеряло бы тип (найдено живым прогоном)
+  const usedTypes = [...new Set(fields.map((f) => String(f.type ?? "").trim()).filter(Boolean))];
+  const typeOptions = [...QUERY_FIELD_TYPES, ...usedTypes.filter((t) => !QUERY_FIELD_TYPES.includes(t))];
 
   return (
     <div className="border-2 border-dashed border-violet-300 rounded-xl p-3 space-y-3">
@@ -54,7 +58,7 @@ export default function QueryStructureSection({ dto, onChange }) {
       <DynTable
         columns={[
           { key: "name", label: "Поле", placeholder: "id" },
-          { key: "type", label: "Тип", type: "select", options: QUERY_FIELD_TYPES, width: "110px" },
+          { key: "type", label: "Тип", type: "select", options: typeOptions, width: "110px" },
           { key: "sourceColumn", label: "Источник MV", placeholder: "table.column" },
           { key: "computedExpression", label: "Или вычисление", placeholder: "sum(table.amount)" },
         ]}

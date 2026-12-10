@@ -15,8 +15,13 @@
  * Идентичность: designId + apiVersion; queryApiId — id документа. Новая major = отдельный документ.
  * Это authoring API для Query API-документа, НЕ доменные GET-запросы.
  *
- * Не выдумываем (вердикты @AR 305da9ea, 6cca7d9e): responseDtos[].fields (аннотированный текст) → sourceFields,
- * fields[] не заполняем; consumers[].endpoints (свободный текст) → consumers[].sourceFields при endpoints: [].
+ * Не выдумываем (вердикты @AR 305da9ea, 6cca7d9e): структура — только из подтверждённых человеком полей,
+ * свободный текст формы — в legacy-слой. ФАКТ по исходнику+канону (2026-12-10, найдено живым прогоном):
+ * canonical место текста — ПОЛЕ ДОКУМЕНТА `sourceFields` (объект, additionalProperties: true). На уровне
+ * Response DTO такого поля в каноне НЕТ (`additionalProperties: false`), а `consumerDefinition.sourceFields`
+ * в каноне описано строкой, тогда как DTO ждёт map (`SourceFields = BTreeMap<String, Value>`) — противоречие
+ * канон↔DTO. Поэтому клиент не отправляет per-DTO/per-consumer sourceFields вовсе, а текст кладёт в
+ * документный `sourceFields` (ключи `responseDto:<имя>` и `consumer:<имя>.endpoints`).
  */
 
 import { createCommandEngine, createMockStore, runCommand, CommandError, describeCommandError } from "./command-engine.js";
@@ -91,7 +96,28 @@ export function paginationOf(dto) {
   };
 }
 
+/**
+ * Legacy-текст формы → документный `sourceFields` (объект). Ключи стабильные и машинночитаемые:
+ * `responseDto:<имя>` — аннотированный текст полей, `consumer:<имя>.endpoints` — исходный текст эндпоинтов.
+ * Пустые значения не отправляются.
+ */
+export function sourceFieldsOf(q) {
+  const out = {};
+  for (const d of q.responseDtos || []) {
+    const name = String(d.name ?? "").trim();
+    const text = String(d.fields ?? "").trim();
+    if (name && text) out[`responseDto:${name}`] = text;
+  }
+  for (const c of q.consumers || []) {
+    const name = String(c.consumer ?? "").trim();
+    const text = String(c.endpoints ?? "").trim();
+    if (name && text) out[`consumer:${name}.endpoints`] = text;
+  }
+  return out;
+}
+
 export function queryStateToDocument(q) {
+  const legacy = sourceFieldsOf(q);
   return {
     contextName: q.contextName,
     apiVersion: String(q.version ?? "").trim(),
@@ -107,21 +133,22 @@ export function queryStateToDocument(q) {
           dto.pagination = paginationOf(d);
         }
       }
-      if (d.fields?.trim()) dto.sourceFields = d.fields.trim(); // аннотации «← MV: table.column» — до подтверждения
-      return dto;
+      return dto; // per-DTO sourceFields не отправляем: в каноне поля нет, DTO его не принимает
     }),
-    consumers: (q.consumers || []).filter((c) => !isBlankRow(c)).map((c) => {
-      const endpoints = consumerEndpointsOf(c);
-      const consumer = { consumer: c.consumer, endpoints, purpose: c.purpose };
-      if (c.endpoints?.trim()) consumer.sourceFields = c.endpoints.trim(); // исходный текст; разнесение — после подтверждения
-      return consumer;
-    }),
+    consumers: (q.consumers || []).filter((c) => !isBlankRow(c)).map((c) => ({
+      consumer: c.consumer,
+      endpoints: consumerEndpointsOf(c),
+      purpose: c.purpose,
+    })),
+    // legacy-текст — на уровне документа (единственное место, которое принимают и канон, и DTO)
+    ...(Object.keys(legacy).length ? { sourceFields: legacy } : {}),
   };
 }
 
-/** API → initQuery(). */
+/** API → initQuery(). Legacy-текст читается из ДОКУМЕНТНОГО `sourceFields` (ключи см. sourceFieldsOf). */
 export function detailToQueryState(d) {
   const uid = () => Math.random().toString(36).slice(2, 9);
+  const legacy = d.sourceFields && typeof d.sourceFields === "object" ? d.sourceFields : {};
   return {
     _apiId: d.queryApiId,
     _designId: d.designId,
@@ -136,7 +163,7 @@ export function detailToQueryState(d) {
       return {
         _id: uid(),
         name: r.name ?? "",
-        fields: confirmed || r.sourceFields || "",
+        fields: confirmed || legacy[`responseDto:${r.name}`] || "",
         // структура из сервиса → строки редактора (roundtrip без потерь)
         _fields: (r.fields ?? []).map((f) => ({ _id: uid(), name: f.name ?? "", type: f.type ?? "", sourceColumn: f.sourceColumn ?? "", computedExpression: f.computedExpression ?? "" })),
         _isList: r.isList === true,
@@ -146,7 +173,7 @@ export function detailToQueryState(d) {
     consumers: (d.consumers ?? []).map((c) => ({
       _id: uid(),
       consumer: c.consumer ?? "",
-      endpoints: (Array.isArray(c.endpoints) && c.endpoints.length ? c.endpoints.join(", ") : "") || c.sourceFields || "",
+      endpoints: (Array.isArray(c.endpoints) && c.endpoints.length ? c.endpoints.join(", ") : "") || legacy[`consumer:${c.consumer}.endpoints`] || "",
       _endpoints: (c.endpoints ?? []).map((uri) => ({ _id: uid(), uri })),
       purpose: c.purpose ?? "",
     })),
@@ -184,6 +211,11 @@ function consumerUriOf(value) {
 /** Причины, которые сервис проверяет уже в Draft (Start/SaveDraft). */
 export function queryDraftReasons(doc) {
   const reasons = [];
+  // identity (validation.rs): contextName 1..=160, apiVersion — SemVer. Найдено живым прогоном 2026-12-10:
+  // форма по умолчанию несла version="1" → сервис отвечал «malformed identity», блокеры этого не видели.
+  const ctx = String(doc.contextName ?? "").trim();
+  if (!ctx || ctx.length > 160) reasons.push("contextName must contain 1..=160 Unicode scalar values");
+  if (!isSemVer(doc.apiVersion)) reasons.push(`apiVersion '${doc.apiVersion ?? ""}' must be valid SemVer (например 1.0.0)`);
   const uris = new Set();
   const routes = new Set();
   for (const e of doc.endpoints || []) {
