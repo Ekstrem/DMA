@@ -7,8 +7,11 @@ import { describeCommandError } from "../lib/commands-api";
  * Write недоступен, пока включён read-only preview (live-режим FE-007: на шлюзе только GET).
  * `publishBlockers` (FE-010, опц.): функция → string[] причин, почему Publish сейчас невозможен;
  * если непусто — кнопка Publish объясняет недостающее вместо отправки (сервер ответил бы 400).
+ * `saveBlockers` (FE-015, опц.): гейт ДО отправки для НЕВАЛИДНОЙ структуры (необъявленный DTO, поле из
+ * чужой MV, неверная пагинация, неизвестный endpoint) — сервис отвечает на такое `400` уже в Draft.
+ * ПУСТУЮ структуру Draft принимает (`Start 200`), её ловит `publishBlockers` перед Publish.
  */
-export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDeprecate, showToast, publishBlockers = null, docLabel = "Канвас" }) {
+export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDeprecate, showToast, publishBlockers = null, saveBlockers = null, docLabel = "Канвас" }) {
   const [busy, setBusy] = useState(null);
   const [reason, setReason] = useState("");
   const live = isLiveMode();
@@ -26,6 +29,7 @@ export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDepre
   const canRevise = status === "Published";
   const canDeprecate = status === "Draft" || status === "Published";
   const blockers = publishBlockers ? publishBlockers(bc) : [];
+  const saveBlockerList = saveBlockers ? saveBlockers(bc) : [];
 
   const run = async (kind, fn) => {
     setBusy(kind);
@@ -36,6 +40,14 @@ export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDepre
     } finally {
       setBusy(null);
     }
+  };
+
+  const runSave = async () => {
+    if (saveBlockerList.length) {
+      showToast(`Сохранение невозможно: ${saveBlockerList[0]}${saveBlockerList.length > 1 ? ` (ещё ${saveBlockerList.length - 1})` : ""}`);
+      return;
+    }
+    await run("save", onSave);
   };
 
   const runPublish = async () => {
@@ -62,16 +74,19 @@ export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDepre
       </span>
       <span className="flex-1" />
       {readOnly && (
-        <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 text-xs font-medium" title={writeSupport === null ? "Проверяю доступность записи на шлюзе (preflight OPTIONS)" : "Шлюз принимает только GET — запись недоступна"}>
+        <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 text-xs font-medium" title={writeSupport === null ? "Проверяю доступность записи на шлюзе (пробным POST)" : "Шлюз принимает только GET — запись недоступна"}>
           {writeSupport === null ? "проверяю запись…" : "read-only: шлюз принимает только GET"}
         </span>
       )}
       <button
         className={`${btn} bg-indigo-600 hover:bg-indigo-500 text-white`}
         disabled={readOnly || busy !== null}
-        onClick={() => run("save", onSave)}
+        onClick={runSave}
+        title={saveBlockerList.length ? saveBlockerList.join("\n") : "Сохранить черновик"}
+        data-blockers={saveBlockerList.length}
       >
         {busy === "save" ? "Сохранение…" : bc._apiId ? "Сохранить черновик" : "Создать на сервере"}
+        {saveBlockerList.length ? ` ⚠ ${saveBlockerList.length}` : ""}
       </button>
       <button className={`${btn} bg-emerald-600 hover:bg-emerald-500 text-white`} title={blockers.length ? blockers.join("\n") : "Опубликовать"} disabled={readOnly || !canPublish || busy !== null} onClick={runPublish}>
         Опубликовать{blockers.length ? ` ⚠ ${blockers.length}` : ""}

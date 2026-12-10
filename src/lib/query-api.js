@@ -44,18 +44,75 @@ export function isSemVer(v) {
   return SEMVER.test(String(v ?? ""));
 }
 
+/* ── Структура Response DTO и канонические endpoints потребителей (FE-015, решение @AR 7366dec1)
+ *
+ * Канон (6cca7d9e): свободный текст → `source*`, структуру подтверждает ЧЕЛОВЕК. Поэтому:
+ *  - `fields[]` заполняются ТОЛЬКО из строк, которые человек ввёл в структурированном редакторе (`_fields`);
+ *  - `consumers[].endpoints[]` — только из явных строк (`_endpoints`), сплит свободного текста запрещён;
+ *  - исходный текст (`sourceText` формы) по-прежнему уходит в `sourceFields` и структуру не порождает.
+ * Правила ниже повторяют сервисные (query-api-domain/src/validation.rs @ c97b4c4) — их требует Publish, а часть и Draft.
+ */
+
+/** Типы полей Response DTO — enum `ResponseFieldType` сервиса (без fallback: неизвестное значение → 400). */
+export const QUERY_FIELD_TYPES = ["String", "Int32", "Int64", "Number", "Boolean", "Uuid", "DateTime", "Array", "Object"];
+
+/** Направления сортировки пагинации: сервис принимает `table.column:asc|desc`. */
+export const QUERY_SORT_DIRECTIONS = ["asc", "desc"];
+
+const blank = (v) => typeof v !== "string" || v.trim() === "";
+
+/** Канонические поля DTO из строк редактора; неполная строка не отправляется (структуру подтверждает человек). */
+export function structuredFieldsOf(dto) {
+  return (dto?._fields ?? [])
+    .filter((f) => !blank(f.name) && !blank(f.type))
+    .filter((f) => !blank(f.sourceColumn) || !blank(f.computedExpression))
+    .map((f) => ({
+      name: f.name.trim(),
+      type: f.type,
+      ...(blank(f.sourceColumn) ? {} : { sourceColumn: f.sourceColumn.trim() }),
+      ...(blank(f.computedExpression) ? {} : { computedExpression: f.computedExpression.trim() }),
+    }));
+}
+
+/** Канонические endpoints потребителя: только явные строки-URI (никакого сплита текста). */
+export function consumerEndpointsOf(consumer) {
+  return (consumer?._endpoints ?? []).map((e) => String(e.uri ?? "").trim()).filter(Boolean);
+}
+
+/** Пагинация list-DTO из полей формы: значения по умолчанию — только структурные (page 1, pageSize 20, total 0). */
+export function paginationOf(dto) {
+  const p = dto?._pagination ?? {};
+  const num = (v, d) => (Number.isFinite(Number(v)) && String(v ?? "").trim() !== "" ? Number(v) : d);
+  return {
+    page: num(p.page, 1),
+    pageSize: num(p.pageSize, 20),
+    total: num(p.total, 0),
+    sort: String(p.sort ?? "").trim(),
+  };
+}
+
 export function queryStateToDocument(q) {
   return {
     contextName: q.contextName,
     apiVersion: String(q.version ?? "").trim(),
     endpoints: (q.endpoints || []).filter((e) => !isBlankRow(e)).map((e) => ({ method: e.method, uri: e.uri, description: e.description, responseDto: e.responseDto, mvSource: e.mvSource })),
     responseDtos: (q.responseDtos || []).filter((d) => !isBlankRow(d)).map((d) => {
-      const dto = { name: d.name, fields: [] };
+      const fields = structuredFieldsOf(d);
+      const dto = { name: d.name, fields };
+      if (fields.length) {
+        // структура подтверждена человеком: list-DTO несёт items (пустой массив — валидная страница) и пагинацию
+        if (d._isList) {
+          dto.isList = true;
+          dto.items = [];
+          dto.pagination = paginationOf(d);
+        }
+      }
       if (d.fields?.trim()) dto.sourceFields = d.fields.trim(); // аннотации «← MV: table.column» — до подтверждения
       return dto;
     }),
     consumers: (q.consumers || []).filter((c) => !isBlankRow(c)).map((c) => {
-      const consumer = { consumer: c.consumer, endpoints: [], purpose: c.purpose };
+      const endpoints = consumerEndpointsOf(c);
+      const consumer = { consumer: c.consumer, endpoints, purpose: c.purpose };
       if (c.endpoints?.trim()) consumer.sourceFields = c.endpoints.trim(); // исходный текст; разнесение — после подтверждения
       return consumer;
     }),
@@ -76,12 +133,21 @@ export function detailToQueryState(d) {
     endpoints: (d.endpoints ?? []).map((e) => ({ _id: uid(), method: e.method ?? "GET", uri: e.uri ?? "", description: e.description ?? "", responseDto: e.responseDto ?? "", mvSource: e.mvSource ?? "" })),
     responseDtos: (d.responseDtos ?? []).map((r) => {
       const confirmed = Array.isArray(r.fields) && r.fields.length ? r.fields.map((f) => `"${f.name}": ${f.type}${f.sourceColumn ? ` ← MV: ${f.sourceColumn}` : ""}`).join(", ") : "";
-      return { _id: uid(), name: r.name ?? "", fields: confirmed || r.sourceFields || "" };
+      return {
+        _id: uid(),
+        name: r.name ?? "",
+        fields: confirmed || r.sourceFields || "",
+        // структура из сервиса → строки редактора (roundtrip без потерь)
+        _fields: (r.fields ?? []).map((f) => ({ _id: uid(), name: f.name ?? "", type: f.type ?? "", sourceColumn: f.sourceColumn ?? "", computedExpression: f.computedExpression ?? "" })),
+        _isList: r.isList === true,
+        _pagination: { page: r.pagination?.page ?? 1, pageSize: r.pagination?.pageSize ?? 20, total: r.pagination?.total ?? 0, sort: r.pagination?.sort ?? "" },
+      };
     }),
     consumers: (d.consumers ?? []).map((c) => ({
       _id: uid(),
       consumer: c.consumer ?? "",
       endpoints: (Array.isArray(c.endpoints) && c.endpoints.length ? c.endpoints.join(", ") : "") || c.sourceFields || "",
+      _endpoints: (c.endpoints ?? []).map((uri) => ({ _id: uid(), uri })),
       purpose: c.purpose ?? "",
     })),
   };
@@ -95,6 +161,136 @@ function validateEndpoints(endpoints) {
     if (e.method !== "GET") reasons.push(`endpoints[].method '${e.method}' is not allowed: only GET`);
   }
   return reasons;
+}
+
+/* ── Блокеры формы (зеркало сервисных правил, validation.rs @ c97b4c4) ───────────
+ * Draft-правила сервис проверяет и на Start/SaveDraft, publish-правила — только на Publish.
+ * Клиент показывает их ДО отправки (механизм publishBlockers, как у MV/ADC), чтобы пользователь
+ * не получал общий текст сервиса. Структуру при этом по-прежнему подтверждает человек.
+ */
+
+const URI_OK = /^\/api\/v/;
+const SOURCE_COLUMN = /^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*$/;
+const SORT_VALUE = /^([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*):(asc|desc)$/;
+const TABLE_COLUMN = /[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*/;
+
+/** «GET /api/v1/x» → «/api/v1/x»; иначе пусто (сервис: consumer_endpoint_uri). */
+function consumerUriOf(value) {
+  const t = String(value ?? "").trim();
+  if (t.startsWith("GET ")) return t.slice(4).trim();
+  return t.startsWith("/") ? t : "";
+}
+
+/** Причины, которые сервис проверяет уже в Draft (Start/SaveDraft). */
+export function queryDraftReasons(doc) {
+  const reasons = [];
+  const uris = new Set();
+  const routes = new Set();
+  for (const e of doc.endpoints || []) {
+    if (blank(e.uri) || !URI_OK.test(e.uri) || /\s/.test(e.uri)) reasons.push(`endpoint URI '${e.uri ?? ""}' is invalid`);
+    if (blank(e.description) || blank(e.responseDto) || blank(e.mvSource)) reasons.push(`endpoint '${e.uri ?? ""}' requires description, responseDto and mvSource`);
+    const key = `${e.method}|${e.uri}`;
+    if (routes.has(key)) reasons.push(`duplicate GET route '${e.uri}'`);
+    routes.add(key);
+    uris.add(e.uri);
+  }
+  const dtoNames = new Set();
+  for (const dto of doc.responseDtos || []) {
+    const name = String(dto.name ?? "").trim();
+    if (!name || dtoNames.has(name.toLowerCase())) reasons.push("responseDto names are required and case-insensitively unique");
+    dtoNames.add(name.toLowerCase());
+    const endpointsForDto = (doc.endpoints || []).filter((e) => e.responseDto === name);
+    const fieldNames = new Set();
+    for (const f of dto.fields || []) {
+      const fn = String(f.name ?? "").trim();
+      if (!fn || fieldNames.has(fn.toLowerCase())) reasons.push(`DTO '${name}' has a blank or duplicate field`);
+      fieldNames.add(fn.toLowerCase());
+      const computed = String(f.computedExpression ?? "").trim();
+      const source = String(f.sourceColumn ?? "").trim();
+      if (!source && !computed) reasons.push(`field '${name}.${fn}' has no MV source`);
+      if (source && !SOURCE_COLUMN.test(source)) reasons.push(`field '${name}.${fn}' sourceColumn must be table.column`);
+      if (computed && !TABLE_COLUMN.test(computed)) reasons.push(`computed field '${name}.${fn}' must reference table.column inputs`);
+      for (const ep of endpointsForDto) {
+        const table = (source || TABLE_COLUMN.exec(computed)?.[0] || "").split(".")[0];
+        if (table && table !== ep.mvSource) reasons.push(`field '${name}.${fn}' is not sourced from endpoint MV '${ep.mvSource}'`);
+      }
+    }
+    if (dto.isList) {
+      const p = dto.pagination ?? {};
+      const sort = String(p.sort ?? "").trim();
+      const okPagination = Number(p.page) >= 1 && Number(p.pageSize) >= 1 && Number(p.pageSize) <= 100 && Number(p.total) >= 0 && SORT_VALUE.test(sort);
+      if (!okPagination) reasons.push(`list DTO '${name}' has invalid 1-based pagination/sort`);
+      const m = SORT_VALUE.exec(sort);
+      const sortTable = m ? m[1].split(".")[0] : "";
+      for (const ep of endpointsForDto) {
+        if (sortTable && sortTable !== ep.mvSource) reasons.push(`sort for '${name}' is not an indexed column of '${ep.mvSource}'`);
+      }
+    } else if (dto.items !== undefined || dto.pagination !== undefined) {
+      reasons.push(`detail DTO '${name}' cannot declare list items/pagination`);
+    }
+  }
+  const consumerNames = new Set();
+  for (const c of doc.consumers || []) {
+    const name = String(c.consumer ?? "").trim();
+    if (!name || consumerNames.has(name.toLowerCase())) reasons.push("consumer names are required and case-insensitively unique");
+    consumerNames.add(name.toLowerCase());
+    for (const uri of c.endpoints || []) {
+      const normalized = consumerUriOf(uri);
+      if (!normalized || !uris.has(normalized)) reasons.push(`consumer '${name}' references unknown GET endpoint '${uri}'`);
+    }
+  }
+  for (const e of doc.endpoints || []) {
+    const dto = (doc.responseDtos || []).find((d) => d.name === e.responseDto);
+    if (!dto && !blank(e.responseDto)) reasons.push(`endpoint '${e.uri ?? ""}' references unknown responseDto`);
+  }
+  return reasons;
+}
+
+/** Причины, которые сервис проверяет только на Publish (полнота картины). */
+export function queryPublishReasons(doc) {
+  const reasons = [...queryDraftReasons(doc)];
+  for (const dto of doc.responseDtos || []) {
+    if (!(dto.fields || []).length) reasons.push(`DTO '${dto.name}' has no fields`);
+  }
+  for (const c of doc.consumers || []) {
+    if (blank(c.purpose) || !(c.endpoints || []).length) reasons.push(`consumer '${c.consumer}' requires purpose and endpoints`);
+  }
+  if (!(doc.endpoints || []).length || !(doc.responseDtos || []).length || !(doc.consumers || []).length) {
+    reasons.push("publication requires at least one Consumer, Endpoint and Response DTO");
+  }
+  for (const e of doc.endpoints || []) {
+    const covered = (doc.consumers || []).some((c) => (c.endpoints || []).some((uri) => consumerUriOf(uri) === e.uri));
+    if (!covered) reasons.push(`endpoint '${e.uri ?? ""}' has no Consumer`);
+  }
+  return reasons;
+}
+
+/** Что мешает Publish из формы (без вызова команды). Пусто → Publish возможен. */
+export function queryPublishBlockers(q) {
+  return queryPublishReasons(queryStateToDocument(q));
+}
+
+/** Незаконченные строки редактора структуры: сервис их не увидит (мы их не отправляем), но человек должен знать. */
+export function queryFormReasons(q) {
+  const reasons = [];
+  for (const d of q.responseDtos || []) {
+    const dtoName = String(d.name ?? "").trim() || "Response DTO";
+    for (const f of d._fields ?? []) {
+      const name = String(f.name ?? "").trim();
+      const source = String(f.sourceColumn ?? "").trim();
+      const computed = String(f.computedExpression ?? "").trim();
+      if (!name && !source && !computed) continue; // пустая заготовка строки
+      if (!name) reasons.push(`field: name is required (${dtoName})`);
+      if (!source && !computed) reasons.push(`field '${dtoName}.${name || "?"}' has no MV source`);
+    }
+  }
+  return reasons;
+}
+
+/** Что мешает Start/Save из формы (сервис вернул бы 400 общим текстом). */
+export function queryDraftBlockers(q) {
+  const doc = queryStateToDocument(q);
+  return [...validateEndpoints(doc.endpoints), ...queryFormReasons(q), ...queryDraftReasons(doc)];
 }
 
 const ENGINE_CFG = {

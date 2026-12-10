@@ -1,4 +1,5 @@
 import { Section, Input, DynTable } from "../components";
+import QueryStructureSection, { ConsumersSection } from "./QueryStructureSection";
 
 export default function QueryApiCanvas({ data, setData }) {
   const set = (key) => (val) => setData({ ...data, [key]: val });
@@ -66,6 +67,22 @@ export default function QueryApiCanvas({ data, setData }) {
           addLabel="+ Response DTO"
         />
       </Section>
+
+      {/* FE-015: структура DTO и канонические endpoints потребителей — подтверждает человек */}
+      <Section title="Структура Response DTO" color="violet" span={3} hint="Publish требует ≥1 поле с источником MV; list-DTO — items и пагинацию">
+        <div className="space-y-3">
+          {(data.responseDtos ?? []).map((dto, i) => (
+            <QueryStructureSection
+              key={dto._id ?? i}
+              dto={dto}
+              onChange={(next) => set("responseDtos")(data.responseDtos.map((d, idx) => (idx === i ? next : d)))}
+            />
+          ))}
+          {(data.responseDtos ?? []).length === 0 && <div className="text-xs text-slate-400">Сначала объявите Response DTO выше.</div>}
+        </div>
+      </Section>
+
+      <ConsumersSection consumers={data.consumers} setConsumers={set("consumers")} />
     </div>
   );
 }
