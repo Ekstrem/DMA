@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -82,11 +83,54 @@ describe("К3: обновление снимка — одна команда npm
     expect(pkg.scripts.snapshot).toBe("node scripts/snapshot.mjs");
   });
 
-  it("скрипт идемпотентен: повторный запуск даёт байт-то же содержимое", () => {
+  // Снимки лежат в Loop (рядом с DMA); в CI DMA один — эти проверки пропускаются, а не падают.
+  const snapshotsAvailable = ["Loop", "Loop-fe"].some((d) => fs.existsSync(path.resolve(DMA, "..", d, "docs/arch/design/migration/snapshot/bcc-registry.snapshot.json")));
+  const itWithSnapshots = snapshotsAvailable ? it : it.skip;
+
+  itWithSnapshots("скрипт идемпотентен: повторный запуск даёт байт-то же содержимое", () => {
     const before = fs.readFileSync(path.resolve(DMA, "src/data/bcc-snapshot.json"), "utf8");
     execFileSync(process.execPath, [path.resolve(DMA, "scripts/snapshot.mjs")], { cwd: DMA, stdio: "pipe" });
     const after = fs.readFileSync(path.resolve(DMA, "src/data/bcc-snapshot.json"), "utf8");
     expect(after).toBe(before);
+  });
+
+  it("скрипт ОТКАЗЫВАЕТ (exit 1, ничего не пишет) при утечке URL стенда — работает и в CI, на фикстуре", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dma-snap-"));
+    try {
+      const src = path.join(tmp, "src"), out = path.join(tmp, "out");
+      for (const p of ["docs/arch/design/migration/snapshot"]) fs.mkdirSync(path.join(src, p), { recursive: true });
+      const writeFixture = (name, snap) => fs.writeFileSync(path.join(src, "docs/arch/design/migration/snapshot", name), JSON.stringify(snap));
+      // валидный агрегатный снимок + реестр с утечкой URL стенда
+      writeFixture("adc-aggregates.snapshot.json", { artifact: "aggregate-design-canvas", fetchedAt: "2026-12-10T07:44:34+00:00", count: 1, items: [{ contextName: "C", aggregateName: "A", profile: null, sectionNames: ["1. Name"], sourceText: { "1. Name": "x" } }] });
+      writeFixture("bcc-registry.snapshot.json", { source: "https://xdiary-vps1.taile0b6ee.ts.net", fetchedAt: "2026-12-10T07:48:49+00:00", count: 1, items: [{ id: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", designId: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", name: "X", status: "Draft", version: 1, inbound: [], outbound: [], language: [], decisions: [], assumptions: [], relationships: [], sourceFields: { note: "see https://xdiary-vps1.taile0b6ee.ts.net" } }] });
+      let failed = false, stderr = "";
+      try {
+        execFileSync(process.execPath, [path.resolve(DMA, "scripts/snapshot.mjs")], { cwd: DMA, stdio: "pipe", env: { ...process.env, SNAPSHOT_DIR: src, SNAPSHOT_OUT: out } });
+      } catch (e) { failed = true; stderr = String(e.stderr || ""); }
+      expect(failed).toBe(true);
+      expect(stderr).toMatch(/отклонён/);
+      expect(stderr).toMatch(/ts\.net/);
+      expect(fs.existsSync(path.join(out, "bcc-snapshot.json"))).toBe(false); // утечка не записана
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("скрипт с валидной фикстурой пишет данные и удаляет source (SNAPSHOT_DIR/SNAPSHOT_OUT override)", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dma-snap-ok-"));
+    try {
+      const src = path.join(tmp, "src"), out = path.join(tmp, "out");
+      fs.mkdirSync(path.join(src, "docs/arch/design/migration/snapshot"), { recursive: true });
+      const doc = { id: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", designId: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", name: "X", status: "Draft", version: 1, inbound: [], outbound: [], language: [], decisions: [], assumptions: [], relationships: [], sourceFields: {} };
+      fs.writeFileSync(path.join(src, "docs/arch/design/migration/snapshot/bcc-registry.snapshot.json"), JSON.stringify({ source: "описание без адреса", fetchedAt: "2026-12-10T07:48:49+00:00", count: 1, items: [doc] }));
+      fs.writeFileSync(path.join(src, "docs/arch/design/migration/snapshot/adc-aggregates.snapshot.json"), JSON.stringify({ artifact: "aggregate-design-canvas", fetchedAt: "2026-12-10T07:44:34+00:00", count: 1, items: [{ contextName: "C", aggregateName: "A", profile: null, sectionNames: ["1. Name"], sourceText: { "1. Name": "x" } }] }));
+      execFileSync(process.execPath, [path.resolve(DMA, "scripts/snapshot.mjs")], { cwd: DMA, stdio: "pipe", env: { ...process.env, SNAPSHOT_DIR: src, SNAPSHOT_OUT: out } });
+      const written = JSON.parse(fs.readFileSync(path.join(out, "bcc-snapshot.json"), "utf8"));
+      expect(written.items).toHaveLength(1);
+      expect("source" in written).toBe(false);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it("скрипт удаляет URL стенда из source и проверяет форму (count = items, id = designId, уникальные designId)", () => {

@@ -15,7 +15,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const DMA = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
-const LOOP_DIRS = [path.resolve(DMA, "..", "Loop"), path.resolve(DMA, "..", "Loop-fe")];
+// Где искать снимки: SNAPSHOT_DIR (override, напр. для CI-фикстур) → ../Loop (общее дерево) → ../Loop-fe (worktree)
+// Куда писать: SNAPSHOT_OUT (override для тестов, чтобы не трогать src/data) → src/data/
+const LOOP_DIRS = process.env.SNAPSHOT_DIR ? [path.resolve(process.env.SNAPSHOT_DIR)] : [path.resolve(DMA, "..", "Loop"), path.resolve(DMA, "..", "Loop-fe")];
+const OUT_DIR = process.env.SNAPSHOT_OUT ? path.resolve(process.env.SNAPSHOT_OUT) : path.resolve(DMA, "src/data");
 
 /** Снимки → файлы данных DMA. Форма каждого — своя (реестр: CanvasDetailResponse; агрегаты: «как есть», 6cca7d9e). */
 const SNAPSHOTS = [
@@ -90,9 +93,9 @@ for (const spec of SNAPSHOTS) {
     continue;
   }
 
-  const out = path.resolve(DMA, spec.out);
+  const out = path.resolve(OUT_DIR, path.basename(spec.out));
   fs.mkdirSync(path.dirname(out), { recursive: true });
   fs.writeFileSync(out, JSON.stringify(stable({ ...snap, generatedFrom: path.basename(src) })) + "\n", "utf8");
-  console.log(`snapshot[${spec.name}]: ${items.length} → ${path.relative(DMA, out)} (fetchedAt ${snap.fetchedAt}, URL стенда удалён, ключей нет)`);
+  console.log(`snapshot[${spec.name}]: ${items.length} → ${path.relative(DMA, out) || out} (fetchedAt ${snap.fetchedAt}, URL стенда удалён, ключей нет)`);
 }
 process.exit(failed ? 1 : 0);
