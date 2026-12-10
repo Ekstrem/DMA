@@ -42,6 +42,20 @@ export const DTO_LEVEL_VO_CORRELATION = "sourceFields";
  */
 export const RESPONSE_DTO_MAPPING = "source";
 
+/**
+ * Канонический шаблон Operation Response (@AR e485458a, examples/command-api.example.json).
+ * Это ФИКСИРОВАННЫЙ эскиз типов: значения-литералы, включая reasons как строку "string[]".
+ * Клиент предзаполняет шаблон и отправляет дословно — сервис валидирует литералы при Publish.
+ * Свободный текст из формы по-прежнему уходит в sourceResponseDto (не смешиваем).
+ */
+export const CANONICAL_RESPONSE_DTO = Object.freeze({
+  aggregateId: "Guid",
+  version: "long",
+  result: "Success",
+  reasons: "string[]",
+  isSuccess: true,
+});
+
 /* ── initCmd() → API (§4) ──────────────────────────────────────── */
 
 const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
@@ -297,17 +311,19 @@ function fromLiveCmd(r, cmd, designId) {
 
 async function liveCmdCommand(kind, cmd, { designId, reason }) {
   const doc = cmdStateToDocument(cmd);
-  const extra = sourceParts(cmd); // sourceResponseDto: только заполненное человеком (canonical не выдумываем)
+  const extra = sourceParts(cmd); // sourceResponseDto: свободный текст формы
+  // canonical-шаблон предзаполняется: без него Publish отклоняется валидацией литералов
+  const responseDto = cmd.responseDtoCanonical ?? CANONICAL_RESPONSE_DTO;
   const id = cmd._apiId;
   const expectedVersion = cmd._apiVersion;
   if (kind === "start") {
     if (!designId) throw new CommandError(0, "Нет designId — выберите контекст во вкладке 0");
-    const r = await liveJson("POST", "", { designId, ...doc, ...extra });
+    const r = await liveJson("POST", "", { designId, ...doc, ...extra, responseDto });
     return fromLiveCmd(r, cmd, designId);
   }
   if (!id) throw new CommandError(0, "Документ ещё не создан: сначала Start");
   if (kind === "save") {
-    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion, ...doc, ...extra });
+    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion, ...doc, ...extra, responseDto });
     return fromLiveCmd(r, cmd);
   }
   const body = kind === "deprecate" ? { expectedVersion, reason } : { expectedVersion };
