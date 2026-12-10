@@ -61,6 +61,12 @@ for (const spec of SNAPSHOTS) {
       // FE-013 (канон @AR 3da21864): project ∈ {XDiary, Chat, null}; subdomain — string|null, ≤120
       if ("project" in d && d.project !== null && !["XDiary", "Chat"].includes(d.project)) errors.push(`items[${i}] (${d.name}): project='${d.project}' не из {XDiary, Chat, null}`);
       if ("subdomain" in d && d.subdomain !== null && (typeof d.subdomain !== "string" || d.subdomain.length > 120)) errors.push(`items[${i}] (${d.name}): subdomain должен быть string|null, ≤120`);
+      // ADR-002 (@AR dadc8c4): verification — null (не проверялся) либо object; заполняется ТОЛЬКО проверкой, ничем не подставляем.
+      if ("verification" in d && d.verification !== null) {
+        const v = d.verification;
+        const okObject = typeof v === "object" && !Array.isArray(v) && ["consistent", "drift", "unverifiable"].includes(v?.result);
+        if (!okObject) errors.push(`items[${i}] (${d.name}): verification должен быть null либо object с result ∈ {consistent, drift, unverifiable}`);
+      }
     });
   } else {
     // «как есть» (6cca7d9e): секции в sourceText, каноническую структуру подтверждает человек — не выдумываем
@@ -76,6 +82,9 @@ for (const spec of SNAPSHOTS) {
   // Ключ ищем как ЗНАЧЕНИЕ, похожее на секрет (длинная случайная строка после apiKey/token/authorization),
   // а не как упоминание слова: в канвасах домена «apiKey» — имя поля Garmin Gateway (текст, не секрет).
   delete snap.source;
+  // stale — метаданные @AR для Loop («снят до …»), не документ: в демо-данные Pages не идёт.
+  // Если снимок устарел, Pages честно показывает его как есть (fetchedAt в метке), а не причину.
+  delete snap.stale;
   const cleaned = JSON.stringify(snap);
   const leaks = FORBIDDEN_HOSTS.flatMap((re) => cleaned.match(re) || []);
   if (leaks.length) errors.push(`в снимке остался URL стенда (${leaks.length} вхождений: ${[...new Set(leaks)].join(", ")})`);

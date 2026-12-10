@@ -283,3 +283,50 @@ describe("К1 (агрегаты): вкладка показывает 14 агр�
     expect(raw).not.toMatch(/(api[-_]?key|token|authorization|secret|password)["']?\s*[:=]\s*["']?[A-Za-z0-9_.-]{16,}["']?/i);
   });
 });
+
+describe("FE-013/ADR-002: snapshot переносит только документ, не метаданные Loop", () => {
+  it("stale (метаданные @AR «снят до…») НЕ попадает в демо-данные — как source", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dma-snap-stale-"));
+    try {
+      const src = path.join(tmp, "src"), out = path.join(tmp, "out");
+      fs.mkdirSync(path.join(src, "docs/arch/design/migration/snapshot"), { recursive: true });
+      const doc = { id: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", designId: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", name: "X", status: "Draft", version: 1, inbound: [], outbound: [], language: [], decisions: [], assumptions: [], relationships: [], sourceFields: {} };
+      fs.writeFileSync(path.join(src, "docs/arch/design/migration/snapshot/bcc-registry.snapshot.json"), JSON.stringify({ fetchedAt: "2026-12-10T07:48:49+00:00", count: 1, items: [doc], stale: { reason: "Снят ДО повтора DO-007", since: "2026-12-10T11:11Z" } }));
+      fs.writeFileSync(path.join(src, "docs/arch/design/migration/snapshot/adc-aggregates.snapshot.json"), JSON.stringify({ artifact: "aggregate-design-canvas", fetchedAt: "2026-12-10T07:44:34+00:00", count: 1, items: [{ contextName: "C", aggregateName: "A", profile: null, sectionNames: ["1. Name"], sourceText: { "1. Name": "x" } }] }));
+      execFileSync(process.execPath, [path.resolve(DMA, "scripts/snapshot.mjs")], { cwd: DMA, stdio: "pipe", env: { ...process.env, SNAPSHOT_DIR: src, SNAPSHOT_OUT: out } });
+      const written = JSON.parse(fs.readFileSync(path.join(out, "bcc-snapshot.json"), "utf8"));
+      expect("stale" in written).toBe(false);
+      expect("source" in written).toBe(false);
+      expect(written.items[0].status).toBe("Draft"); // статус показывается как есть, причина устаревания — не в данных
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("verification (ADR-002): null проходит; object с result ∈ {consistent, drift, unverifiable} проходит; иное — отказ", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dma-snap-verif-"));
+    const run = (verification) => {
+      const src = path.join(tmp, "src"), out = path.join(tmp, "out");
+      fs.rmSync(src, { recursive: true, force: true }); fs.rmSync(out, { recursive: true, force: true });
+      fs.mkdirSync(path.join(src, "docs/arch/design/migration/snapshot"), { recursive: true });
+      const doc = { id: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", designId: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", name: "X", status: "Published", version: 2, inbound: [], outbound: [], language: [], decisions: [], assumptions: [], relationships: [], sourceFields: {}, verification };
+      fs.writeFileSync(path.join(src, "docs/arch/design/migration/snapshot/bcc-registry.snapshot.json"), JSON.stringify({ fetchedAt: "2026-12-10T07:48:49+00:00", count: 1, items: [doc] }));
+      fs.writeFileSync(path.join(src, "docs/arch/design/migration/snapshot/adc-aggregates.snapshot.json"), JSON.stringify({ artifact: "aggregate-design-canvas", fetchedAt: "2026-12-10T07:44:34+00:00", count: 1, items: [{ contextName: "C", aggregateName: "A", profile: null, sectionNames: ["1. Name"], sourceText: { "1. Name": "x" } }] }));
+      try {
+        execFileSync(process.execPath, [path.resolve(DMA, "scripts/snapshot.mjs")], { cwd: DMA, stdio: "pipe", env: { ...process.env, SNAPSHOT_DIR: src, SNAPSHOT_OUT: out } });
+        return { ok: true, written: JSON.parse(fs.readFileSync(path.join(out, "bcc-snapshot.json"), "utf8")) };
+      } catch (e) { return { ok: false, stderr: String(e.stderr || "") }; }
+    };
+    try {
+      expect(run(null).ok).toBe(true);
+      expect(run({ verifiedAt: "2026-12-10T12:00:00Z", result: "consistent", serviceSha: "abc", evidence: "run-x" }).ok).toBe(true);
+      expect(run({ result: "drift" }).ok).toBe(true);
+      expect(run({ result: "unverifiable" }).ok).toBe(true);
+      expect(run([]).ok).toBe(false);                                   // массив — не объект проверки
+      expect(run({ result: "ok" }).ok).toBe(false);                     // вне enum
+      expect(run("consistent").ok).toBe(false);                         // строка — не объект
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
