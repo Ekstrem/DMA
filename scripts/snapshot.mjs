@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+/**
+ * `npm run snapshot` — обновить демо-данные GitHub Pages из снимка живого реестра BCC (FE-011).
+ *
+ * Читает:  ../Loop/docs/arch/design/migration/snapshot/bcc-registry.snapshot.json
+ *          ( Loop — общее дерево на main; если его нет — ../Loop-fe, свой worktree )
+ * Пишет:   src/data/bcc-snapshot.json  — те же документы, что на preview-стенде, БЕЗ ключей и URL стенда.
+ *
+ * Снимок загружает @AR с preview-стенда (GET-only). Ключа в нём нет; поле `source` содержит URL стенда —
+ * он удаляется здесь (критерий FE-011: grep по ts.net в репозитории пуст). Ручное копирование не нужно.
+ * Валидация: форма CanvasDetailResponse × count, designId уникальны, id = designId — иначе выход 1.
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const DMA = path.resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
+const LOOP_DIRS = [path.resolve(DMA, "..", "Loop"), path.resolve(DMA, "..", "Loop-fe")];
+
+/** Снимки → файлы данных DMA. Форма каждого — своя (реестр: CanvasDetailResponse; агрегаты: «как есть», 6cca7d9e). */
+const SNAPSHOTS = [
+  { name: "bcc-registry", file: "docs/arch/design/migration/snapshot/bcc-registry.snapshot.json", out: "src/data/bcc-snapshot.json", kind: "registry" },
+  { name: "adc-aggregates", file: "docs/arch/design/migration/snapshot/adc-aggregates.snapshot.json", out: "src/data/adc-snapshot.json", kind: "aggregates" },
+];
+
+const REQUIRED_DOC_FIELDS = ["id", "designId", "name", "status", "version", "inbound", "outbound", "language", "decisions", "assumptions", "relationships"];
+const REQUIRED_AGG_FIELDS = ["contextName", "aggregateName", "sectionNames", "sourceText"];
+const FORBIDDEN_HOST = /ts\.net/i;
+
+const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v);
+
+let failed = false;
+for (const spec of SNAPSHOTS) {
+  const src = LOOP_DIRS.map((d) => path.resolve(d, spec.file)).find((p) => fs.existsSync(p));
+  if (!src) {
+    console.error(`snapshot[${spec.name}]: файл снимка не найден ни в ${LOOP_DIRS.map((d) => path.basename(d)).join(", ")}`);
+    failed = true;
+    continue;
+  }
+  const snap = JSON.parse(fs.readFileSync(src, "utf8"));
+  const errors = [];
+  const items = Array.isArray(snap.items) ? snap.items : null;
+
+  if (!items) errors.push("items: ожидался массив");
+  if (snap.count !== (items || []).length) errors.push(`count (${snap.count}) ≠ items.length (${(items || []).length})`);
+
+  if (spec.kind === "registry") {
+    // контракт 4-query-api §3: CanvasDetailResponse; id = designId; designId уникальны
+    const seen = new Set();
+    (items || []).forEach((d, i) => {
+      for (const k of REQUIRED_DOC_FIELDS) if (!(k in d)) errors.push(`items[${i}] (${d?.name ?? "?"}): нет поля ${k}`);
+      if (d.id !== d.designId) errors.push(`items[${i}] (${d.name}): id ≠ designId`);
+      if (seen.has(d.designId)) errors.push(`items[${i}] (${d.name}): duplicate designId ${d.designId}`);
+      seen.add(d.designId);
+      if (d.sourceFields === null) errors.push(`items[${i}] (${d.name}): sourceFields null (контракт: null — нет)`);
+    });
+  } else {
+    // «как есть» (6cca7d9e): секции в sourceText, каноническую структуру подтверждает человек — не выдумываем
+    (items || []).forEach((a, i) => {
+      for (const k of REQUIRED_AGG_FIELDS) if (!(k in a)) errors.push(`items[${i}] (${a?.contextDir ?? "?"}): нет поля ${k}`);
+      const sections = a.sectionNames || [];
+      for (const s of sections) if (!(s in (a.sourceText || {}))) errors.push(`items[${i}] (${a.aggregateName}): секция «${s}» есть в sectionNames, нет в sourceText`);
+      if (!a.aggregateName || !String(a.aggregateName).trim()) errors.push(`items[${i}] (${a.contextName}): пустое aggregateName`);
+    });
+  }
+
+  // URL стенда и ключи не должны попадать в репозиторий.
+  // Ключ ищем как ЗНАЧЕНИЕ, похожее на секрет (длинная случайная строка после apiKey/token/authorization),
+  // а не как упоминание слова: в канвасах домена «apiKey» — имя поля Garmin Gateway (текст, не секрет).
+  delete snap.source;
+  const cleaned = JSON.stringify(snap);
+  const leaks = cleaned.match(new RegExp(FORBIDDEN_HOST.source, "gi")) || [];
+  if (leaks.length) errors.push(`в снимке остался URL стенда (${leaks.length} вхождений ts.net)`);
+  // Ключ ищем как ЗНАЧЕНИЕ (длинная случайная строка после apiKey/token/authorization), а не упоминание слова:
+  // в канвасах домена «apiKey» — имя поля Garmin Gateway (текст, не секрет). Проверяем по исходному объекту,
+  // а не по JSON-строке: в stringify кавычки экранированы (\"), и regex по строке пропускает секреты.
+  const SECRET_RE = /(api[-_]?key|token|authorization|secret|password)["']?\s*[:=]\s*["']?([A-Za-z0-9_.-]{16,})["']?/gi;
+  const secretLike = [];
+  (function walk(v) {
+    if (typeof v === "string") {
+      const m = v.match(SECRET_RE);
+      if (m) secretLike.push(...m);
+    } else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  })(snap);
+  if (secretLike.length) errors.push(`в снимке найдено значение, похожее на секрет (${secretLike.length}): ${secretLike[0].replace(/[:=].*/, ": ***")}`);
+
+  if (errors.length) {
+    console.error(`snapshot[${spec.name}]: отклонён (${src}):\n  - ${errors.join("\n  - ")}`);
+    failed = true;
+    continue;
+  }
+
+  const out = path.resolve(DMA, spec.out);
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  fs.writeFileSync(out, JSON.stringify(stable({ ...snap, generatedFrom: path.basename(src) })) + "\n", "utf8");
+  console.log(`snapshot[${spec.name}]: ${items.length} → ${path.relative(DMA, out)} (fetchedAt ${snap.fetchedAt}, URL стенда удалён, ключей нет)`);
+}
+process.exit(failed ? 1 : 0);

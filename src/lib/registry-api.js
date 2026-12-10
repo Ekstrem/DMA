@@ -13,6 +13,7 @@
  */
 
 import { demoBc } from "./demo-data";
+import { listSnapshot, getSnapshotCanvas } from "./snapshot-api";
 
 /** localStorage недоступен (node/тесты/SSR) → null. */
 function storageGet(key) {
@@ -111,48 +112,14 @@ export function detailToBcState(d) {
   };
 }
 
-/* ── Мок-источник (форма контракта) ───────────────────────────── */
+/* ── Демо-набор 5 вкладок (Chat) — для registry-flow; реестр без live-режима идёт в снимок (FE-011) ── */
 
 const DESIGN_ID_DEMO_CHAT = "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20"; // fixture design из 3-command-api.md §3
-const DESIGN_ID_DEMO_SUPPORT = "3f4b1c2d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"; // fixture design из 4-query-api.md §3
 
-const MOCK_ITEMS = [
-  { id: DESIGN_ID_DEMO_CHAT, designId: DESIGN_ID_DEMO_CHAT, name: "Chat", classification: "Core", role: "Execution", status: "Draft", version: 4, updatedAt: "2026-12-08T18:04:06Z" },
-  { id: DESIGN_ID_DEMO_SUPPORT, designId: DESIGN_ID_DEMO_SUPPORT, name: "Support", classification: "Supporting", role: "Execution", status: "Published", version: 2, updatedAt: "2026-12-07T10:00:00Z" },
-];
-
-export function mockRegistry() {
-  return MOCK_ITEMS;
-}
-
-/** Мок-документ: только для демо-дизайна Chat (live-режим не использует). */
+/** Демо-документ BCC для Chat (существующий набор 5 вкладок). Реальные документы приходят из снимка/live. */
 export function mockDocument(item) {
   if (item.designId === DESIGN_ID_DEMO_CHAT) return demoBc();
   return undefined;
-}
-
-function mockListCanvases(params = {}) {
-  const q = (params.q || "").toLowerCase();
-  const status = params.status || "";
-  const designId = params.designId || "";
-  const filtered = MOCK_ITEMS.filter(
-    (i) => (!q || i.name.toLowerCase().includes(q)) && (!status || i.status === status) && (!designId || i.designId === designId)
-  );
-  const page = Number(params.page) || 1;
-  const pageSize = Number(params.pageSize) || 20;
-  const start = (page - 1) * pageSize;
-  return Promise.resolve({ items: filtered.slice(start, start + pageSize), total: filtered.length, page, pageSize });
-}
-
-function mockGetCanvas(id) {
-  const item = MOCK_ITEMS.find((i) => i.id === id);
-  if (!item) return Promise.reject(new RegistryError(404, "Документ не найден"));
-  const doc = mockDocument(item);
-  return Promise.resolve(
-    doc
-      ? { id: item.id, designId: item.designId, ...doc, classification: item.classification, role: item.role, status: item.status, version: item.version, relationships: (doc.dependencies || []).map((d) => ({ targetContext: d.context, pattern: d.type })) }
-      : { id: item.id, designId: item.designId, name: item.name, purpose: "", classification: item.classification, role: item.role, status: item.status, version: item.version, inbound: [], outbound: [], language: [], decisions: [], assumptions: [], relationships: [] }
-  );
 }
 
 /* ── Публичный API ────────────────────────────────────────────── */
@@ -160,18 +127,22 @@ function mockGetCanvas(id) {
 /*
  * Base URL — это УЖЕ префикс реестра `/api/v1/bounded-contexts` (так его выдаёт @DO: контекстный
  * путь шлюза включён). Поэтому: список → `{base}?query`, документ → `{base}/{id}`. Путь не добавляем.
+ * Без live-режима — снимок живого реестра (FE-011): те же документы, что на стенде, без сети и ключей.
  */
 
-/** Реестр: live → GET {base}?…, иначе мок. Форма CanvasListResponse в обоих режимах. */
+/** Реестр: live → GET {base}?…, иначе снимок + демо Chat. Форма CanvasListResponse в обоих режимах. */
 export async function listCanvases(params = {}) {
-  if (!isLiveMode()) return mockListCanvases(params);
+  if (!isLiveMode()) return listSnapshot(params);
   const qs = new URLSearchParams(
     Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")
   ).toString();
   return getJson(qs ? `?${qs}` : "");
 }
 
-/** Документ: live → GET {base}/{id}; в мок-режиме — демо Chat. Start не вызывается. */
+/** Документ: live → GET {base}/{id}; иначе снимок (демо Chat — через registry-flow/mockDocument). Start не вызывается. */
 export async function getCanvas(id) {
-  return isLiveMode() ? getJson(`/${encodeURIComponent(id)}`) : mockGetCanvas(id);
+  if (isLiveMode()) return getJson(`/${encodeURIComponent(id)}`);
+  const d = getSnapshotCanvas(id);
+  if (d === undefined) throw new RegistryError(404, "Документ не найден");
+  return d;
 }

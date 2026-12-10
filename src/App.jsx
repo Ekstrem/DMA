@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import {
   BoundedContextCanvas,
   AggregateCanvas,
@@ -7,8 +7,12 @@ import {
   QueryApiCanvas,
 } from "./canvases";
 import ContextRegistry from "./canvases/ContextRegistry";
+import AggregateSnapshot from "./canvases/AggregateSnapshot";
 import CanvasActions from "./components/CanvasActions";
 import { isLiveMode } from "./lib/registry-api";
+import { DEMO_CHAT, SNAPSHOT_DOCUMENTS } from "./lib/snapshot-api";
+import adcSnapshot from "./data/adc-snapshot.json";
+const ADC_SNAPSHOT = adcSnapshot;
 import { createRegistryController, INITIAL_TAB, TAB_ORDER, EXPORT_TARGET } from "./lib/registry-flow";
 import { saveCanvas, executeCommand } from "./lib/commands-api";
 import { saveMaterializedView, executeMvCommand, publishBlockers } from "./lib/mv-api";
@@ -56,6 +60,19 @@ export default function App() {
     setToast(msg);
     setTimeout(() => setToast(null), 2200);
   };
+
+  /* Вкладка Aggregate (FE-011): демо Chat → форма initAgg (единственный контекст с демо-набором 5 вкладок);
+     иначе — агрегаты из снимка «как есть». Выбранный реальный контекст фильтрует список по contextName,
+     иначе показываются все 14. Форму не выдумываем: canonical структуру подтверждает человек (6cca7d9e). */
+  const aggDemoMode = designId === DEMO_CHAT.designId;
+  const aggregatesForCurrentContext = useMemo(() => {
+    const all = ADC_SNAPSHOT.items;
+    const ctxName = bc?._designId && designId ? SNAPSHOT_DOCUMENTS.find((d) => d.designId === designId)?.name : null;
+    const filtered = ctxName ? all.filter((a) => a.contextName === ctxName) : all;
+    return filtered.length ? filtered : all;
+  }, [designId, bc?._designId]);
+  const [aggSelectedKey, setAggSelectedKey] = useState(null);
+  useEffect(() => setAggSelectedKey(null), [designId]);
 
   // Map tab → state for export
   const stateMap = { bc, agg, cmd, mv, query };
@@ -210,7 +227,15 @@ export default function App() {
             <BoundedContextCanvas data={bc} setData={setBc} />
           </>
         )}
-        {tab === "agg" && <AggregateCanvas data={agg} setData={setAgg} />}
+        {tab === "agg" && (aggDemoMode ? (
+          <AggregateCanvas data={agg} setData={setAgg} />
+        ) : (
+          <AggregateSnapshot
+            aggregates={aggregatesForCurrentContext}
+            selectedKey={aggSelectedKey}
+            onSelect={setAggSelectedKey}
+          />
+        ))}
         {tab === "cmd" && <CommandApiCanvas data={cmd} setData={setCmd} />}
         {tab === "mv" && (
           <>
