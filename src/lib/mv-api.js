@@ -98,7 +98,9 @@ export function viewToDefinition(view) {
   const def = {
     ...(viewKeyToSend(view) !== undefined ? { viewKey: viewKeyToSend(view) } : {}), // иначе — сервис выведет slug из tableName
     tableName: view.tableName,
-    type: view.type,
+    // Тип не выбран («—») — поле НЕ отправляем: пустая строка не входит в enum viewType и сервис отвечает
+    // 400 «unknown variant ``» (найдено живым прогоном 2026-12-10 18:2x). Отсутствие поля сервис объясняет сам.
+    ...(isBlank(view.type) ? {} : { type: view.type }),
     queryApi: view.queryApi,
     readModelClass: view.readModelClass,
     columns: [],
@@ -287,22 +289,24 @@ const ENGINE_CFG = {
 
 /** Причины отказа Publish для одной View — по канону «Draft неполный, Publish полный». */
 export function publishReasons(v) {
+  // viewKey назначает сервис: до Start его ещё нет — в сообщении показываем tableName, а не «undefined»
+  const label = v.viewKey || v.tableName || "?";
   const reasons = [];
   const defs = v.indexDefinitions || [];
   if (!defs.some((i) => i.kind === "PrimaryKey" || i.kind === "Unique")) {
-    reasons.push(`view '${v.viewKey}' requires a PK or UNIQUE index to publish`);
+    reasons.push(`view '${label}' requires a PK or UNIQUE index to publish`);
   }
   const qc = v.queryContract;
   if (!qc || !qc.filters || !qc.sort || !qc.pagination) {
-    reasons.push(`view '${v.viewKey}' requires queryContract (filters, sort, pagination) to publish: index sufficiency is unprovable without a declared scope`);
+    reasons.push(`view '${label}' requires queryContract (filters, sort, pagination) to publish: index sufficiency is unprovable without a declared scope`);
     return reasons;
   }
   const indexed = (col) => defs.some((i) => (i.columns || []).includes(col));
   for (const f of qc.filters || []) {
-    if (!indexed(f.column)) reasons.push(`view '${v.viewKey}' filter on '${f.column}' is not covered by any indexDefinition`);
+    if (!indexed(f.column)) reasons.push(`view '${label}' filter on '${f.column}' is not covered by any indexDefinition`);
   }
   for (const s of qc.sort || []) {
-    if (!indexed(s.column)) reasons.push(`view '${v.viewKey}' sort by '${s.column}' is not covered by any indexDefinition`);
+    if (!indexed(s.column)) reasons.push(`view '${label}' sort by '${s.column}' is not covered by any indexDefinition`);
   }
   return reasons;
 }

@@ -170,8 +170,8 @@ describe("FE-007: реестр по GET через Gravitee", () => {
     expect(isLiveMode()).toBe(false);
   });
 
-  it("метка режима: live — «preview · live · read-only», иначе — «snapshot · <дата> · <count>» (FE-011)", () => {
-    expect(registryModeLabel(true)).toBe("preview · live · read-only");
+  it("метка режима: live — «preview · live», иначе — «snapshot · <дата> · <count>» (FE-011)", () => {
+    expect(registryModeLabel(true)).toBe("preview · live");
     expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · 2026-12-10 · ${SNAPSHOT_META.count}`);
     expect(registryModeLabel(false, SNAPSHOT_META)).not.toMatch(/live|демо/i);
     expect(isLiveMode()).toBe(true); // в live-режиме метка preview показывается

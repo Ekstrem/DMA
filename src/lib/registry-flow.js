@@ -50,11 +50,12 @@ export function EXPORT_TARGET(tab) {
 }
 
 /**
- * Метка режима реестра на вкладке 0: live — «preview · live · read-only», иначе — снимок «snapshot · <дата> · N»
- * (FE-011). Компонент и тест используют одну функцию.
+ * Метка режима реестра на вкладке 0: live — «preview · live» (доступность ЗАПИСИ определяет шлюз:
+ * плашка read-only/probe живёт в панели канваса, а не здесь — после DO-002 запись открыта, метка «read-only» лгала);
+ * иначе — снимок «snapshot · <дата> · N» (FE-011). Компонент и тест используют одну функцию.
  */
 export function registryModeLabel(live, snapshotMeta = null) {
-  if (live) return "preview · live · read-only";
+  if (live) return "preview · live";
   const day = String(snapshotMeta?.fetchedAt || "").slice(0, 10);
   return `snapshot · ${day} · ${snapshotMeta?.count ?? 0}`;
 }

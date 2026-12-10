@@ -176,7 +176,7 @@ describe("К3: обновление снимка — одна команда npm
 
 describe("К4: метка источника «snapshot · <дата> · <count>» вместо live/demo", () => {
   it("registryModeLabel: live → preview·live·read-only; иначе — snapshot с датой и числом", () => {
-    expect(registryModeLabel(true)).toBe("preview · live · read-only");
+    expect(registryModeLabel(true)).toBe("preview · live");
     expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · 2026-12-10 · ${SNAPSHOT_META.count}`);
     expect(registryModeLabel(false, SNAPSHOT_META)).not.toMatch(/live|демо/i);
   });

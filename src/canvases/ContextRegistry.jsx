@@ -94,7 +94,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
 
         <div className="mb-3 flex items-center gap-2 text-xs">
           {live ? (
-            <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-medium" title="Реестр через Gravitee; доступность записи определяется шлюзом (preflight OPTIONS)">
+            <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-medium" title="Реестр через Gravitee; доступность записи определяется пробным POST к шлюзу (плашка в панели канваса)">
               {registryModeLabel(true)}
             </span>
           ) : (
@@ -211,7 +211,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
         {state.status === "ready" && (
           <div className="mt-2 flex justify-between text-xs text-slate-400">
             <span>Всего: {total}</span>
-            {live && <span>Запись: доступность определяет шлюз (OPTIONS → POST)</span>}
+            {live && <span>Запись: доступность определяет шлюз (пробный POST)</span>}
           </div>
         )}
       </Section>
