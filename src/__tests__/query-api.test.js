@@ -76,19 +76,27 @@ describe("К2: все поля initQuery() проходят roundtrip, вклю�
     expect(JSON.stringify(doc)).not.toMatch(/_id/);
   });
 
-  it("responseDtos: аннотированные fields → sourceFields, fields[] не выдумывается (паттерн 305da9ea)", () => {
-    const [d1] = queryStateToDocument(fullQuery()).responseDtos;
+  // ФАКТ по канону+DTO (2026-12-10, живой прогон): canonical место legacy-текста — ПОЛЕ ДОКУМЕНТА sourceFields
+  // (объект, additionalProperties: true). На уровне Response DTO такого поля в каноне НЕТ (additionalProperties: false),
+  // а consumerDefinition.sourceFields в каноне описано строкой, тогда как DTO ждёт map — противоречие канон↔DTO.
+  // Поэтому клиент не отправляет per-DTO/per-consumer sourceFields: текст уходит в документный объект.
+  it("responseDtos: аннотированные fields → документный sourceFields, fields[] не выдумывается (паттерн 305da9ea)", () => {
+    const doc = queryStateToDocument(fullQuery());
+    const [d1] = doc.responseDtos;
     expect(d1.name).toBe("ChatDetailResponse");
     expect(d1.fields).toEqual([]);
-    expect(d1.sourceFields).toContain("← MV: chat_sessions.id");
+    expect("sourceFields" in d1).toBe(false); // канон: additionalProperties: false на responseDtoDefinition
+    expect(doc.sourceFields["responseDto:ChatDetailResponse"]).toContain("← MV: chat_sessions.id");
   });
 
-  it("consumers: endpoints свободным текстом → sourceFields при endpoints: []; сплит по запятой запрещён (вердикт AR 6cca7d9e)", () => {
+  it("consumers: endpoints свободным текстом → документный sourceFields при endpoints: []; сплит по запятой запрещён (вердикт AR 6cca7d9e)", () => {
     expect(CONSUMER_ENDPOINTS_MAPPING).toBe("sourceFields");
-    const [c] = queryStateToDocument(fullQuery()).consumers;
+    const doc = queryStateToDocument(fullQuery());
+    const [c] = doc.consumers;
     expect(c.consumer).toBe("UI оператора");
     expect(c.endpoints).toEqual([]); // required по схеме, пустой до подтверждения
-    expect(c.sourceFields).toBe("GET /api/v1/chat/{id}, GET /api/v1/chat");
+    expect("sourceFields" in c).toBe(false); // канон ждёт строку, DTO — map: не отправляем per-consumer
+    expect(doc.sourceFields["consumer:UI оператора.endpoints"]).toBe("GET /api/v1/chat/{id}, GET /api/v1/chat");
     expect(c.purpose).toBe("Показать очередь и детали");
   });
 

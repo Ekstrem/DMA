@@ -41,7 +41,7 @@ describe("К1: маппинг подтверждённой структуры в
   it("поля идут в canonical fields[]; свободный текст остаётся в sourceFields и структуры не порождает", () => {
     const doc = queryStateToDocument(state({ responseDtos: [dto({ fields: '"id": Uuid ← MV: probe_view.id' })] }));
     expect(doc.responseDtos[0].fields).toEqual([{ name: "id", type: "Uuid", sourceColumn: "probe_view.id" }]);
-    expect(doc.responseDtos[0].sourceFields).toBe('"id": Uuid ← MV: probe_view.id');
+    expect(doc.sourceFields['responseDto:ProbeItem']).toBe('"id": Uuid ← MV: probe_view.id');
   });
 
   it("list-DTO получает isList, items: [] (валидная пустая страница) и пагинацию; detail-DTO — нет", () => {
@@ -65,7 +65,9 @@ describe("К1: маппинг подтверждённой структуры в
   it("endpoints потребителя берутся ТОЛЬКО из явных строк — сплит свободного текста запрещён", () => {
     const doc = queryStateToDocument(state({ consumers: [consumer({ endpoints: "/api/v1/probe, /api/v1/other" })] }));
     expect(doc.consumers[0].endpoints).toEqual(["/api/v1/probe"]);
-    expect(doc.consumers[0].sourceFields).toBe("/api/v1/probe, /api/v1/other");
+    // per-consumer sourceFields не отправляется (канон ждёт строку, DTO — map): текст уходит в документный объект
+    expect("sourceFields" in doc.consumers[0]).toBe(false);
+    expect(doc.sourceFields["consumer:UI.endpoints"]).toBe("/api/v1/probe, /api/v1/other");
   });
 
   it("roundtrip: сервисный документ → форма → документ без потерь", () => {

@@ -79,7 +79,8 @@ export function emptyView() {
 /** @returns {QueryState} */
 export const initQuery = () => ({
   contextName: "",
-  version: "1",
+  // apiVersion — SemVer (сервис отвечает 400 malformed identity на «1»): дефолт новой формы — валидный
+  version: "1.0.0",
   endpoints: [
     { _id: uid(), method: "GET", uri: "", description: "", responseDto: "", mvSource: "" },
   ],
