@@ -28,7 +28,9 @@ const SNAPSHOTS = [
 
 const REQUIRED_DOC_FIELDS = ["id", "designId", "name", "status", "version", "inbound", "outbound", "language", "decisions", "assumptions", "relationships"];
 const REQUIRED_AGG_FIELDS = ["contextName", "aggregateName", "sectionNames", "sourceText"];
-const FORBIDDEN_HOST = /ts\.net/i;
+// Домены, которых не должно быть в данных: ts.net — туннели стендов; stand.invalid — ПЛЕЙСХОЛДЕР
+// для тестов (зарезервированный TLD), чтобы фикстуры не светили реальную топологию.
+const FORBIDDEN_HOSTS = [/ts\.net/i, /stand\.invalid/i];
 
 const stable = (v) => (Array.isArray(v) ? v.map(stable) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v);
 
@@ -72,8 +74,8 @@ for (const spec of SNAPSHOTS) {
   // а не как упоминание слова: в канвасах домена «apiKey» — имя поля Garmin Gateway (текст, не секрет).
   delete snap.source;
   const cleaned = JSON.stringify(snap);
-  const leaks = cleaned.match(new RegExp(FORBIDDEN_HOST.source, "gi")) || [];
-  if (leaks.length) errors.push(`в снимке остался URL стенда (${leaks.length} вхождений ts.net)`);
+  const leaks = FORBIDDEN_HOSTS.flatMap((re) => cleaned.match(re) || []);
+  if (leaks.length) errors.push(`в снимке остался URL стенда (${leaks.length} вхождений: ${[...new Set(leaks)].join(", ")})`);
   // Ключ ищем как ЗНАЧЕНИЕ (длинная случайная строка после apiKey/token/authorization), а не упоминание слова:
   // в канвасах домена «apiKey» — имя поля Garmin Gateway (текст, не секрет). Проверяем по исходному объекту,
   // а не по JSON-строке: в stringify кавычки экранированы (\"), и regex по строке пропускает секреты.
