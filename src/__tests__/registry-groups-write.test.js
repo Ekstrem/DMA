@@ -62,9 +62,13 @@ describe("Вкладка 0: группировка по субдоменам (п
   });
 });
 
-/* ── Доступность записи: спрашиваем шлюз (OPTIONS), а не угадываем ─────── */
+/* ── Доступность записи: пробный POST, а не preflight OPTIONS ─────────────
+ * `Access-Control-Allow-Methods` не экспонируется шлюзом (Expose-Headers: content-type,
+ * www-authenticate), поэтому из браузера OPTIONS-заголовок не читается — проверено на живом
+ * стенде. Признак — ответ сервиса на заведомо неполное тело `{}`: 400 = write дошёл.
+ */
 
-describe("FE-001 этап 2: write доступен по факту preflight OPTIONS", () => {
+describe("FE-001 этап 2: write доступен по факту ответа сервиса на пробный POST", () => {
   const realFetch = globalThis.fetch;
   let store = {};
 
@@ -85,45 +89,64 @@ describe("FE-001 этап 2: write доступен по факту preflight OP
     resetWriteSupportCache();
   });
 
-  const setLive = (on) => {
-    if (on) {
-      localStorage.setItem(SETTINGS_KEYS.baseUrl, "https://edge.example/api/v1/bounded-contexts");
-      localStorage.setItem(SETTINGS_KEYS.apiKey, "test-key");
-    }
+  const setLive = () => {
+    localStorage.setItem(SETTINGS_KEYS.baseUrl, "https://edge.example/api/v1/bounded-contexts");
+    localStorage.setItem(SETTINGS_KEYS.apiKey, "test-key");
   };
+  const resp = (status) => new Response(null, { status, headers: { "Access-Control-Allow-Origin": "http://127.0.0.1:5180" } });
 
-  it("не live-режим → write недоступен (никогда не стучимся в сеть)", async () => {
+  it("не live-режим → write недоступен (в сеть не стучимся)", async () => {
     const f = vi.fn();
     globalThis.fetch = f;
     expect(await probeWriteSupport()).toBe(false);
     expect(f).not.toHaveBeenCalled();
   });
 
-  it("шлюз отдаёт allow-methods с POST → write доступен (как после DO-002)", async () => {
-    setLive(true);
-    globalThis.fetch = vi.fn(async () => new Response(null, {
-      status: 204,
-      headers: { "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Origin": "http://127.0.0.1:5180" },
-    }));
+  it("сервис ответил 400 на пробный POST (валидация) → write открыт (как после DO-002)", async () => {
+    setLive();
+    globalThis.fetch = vi.fn(async () => resp(400));
     expect(isLiveMode()).toBe(true);
     expect(await probeWriteSupport()).toBe(true);
   });
 
-  it("шлюз отдаёт только GET → read-only (поведение preview до DO-002)", async () => {
-    setLive(true);
-    globalThis.fetch = vi.fn(async () => new Response(null, { status: 204, headers: { "Access-Control-Allow-Methods": "GET, OPTIONS" } }));
+  it("405 Method Not Allowed → write закрыт шлюзом (поведение preview до DO-002)", async () => {
+    setLive();
+    globalThis.fetch = vi.fn(async () => resp(405));
     expect(await probeWriteSupport()).toBe(false);
   });
 
-  it("сеть недоступна → read-only, без исключения (UI не падает)", async () => {
-    setLive(true);
+  it("401/403 → запись недоступна (проблема доступа, а не маршрута)", async () => {
+    setLive();
+    for (const st of [401, 403]) {
+      resetWriteSupportCache();
+      globalThis.fetch = vi.fn(async () => resp(st));
+      expect(await probeWriteSupport(), `HTTP ${st}`).toBe(false);
+    }
+  });
+
+  it("404/501 → write закрыт; 200/201/409/422 → открыт", async () => {
+    setLive();
+    for (const st of [404, 501]) {
+      resetWriteSupportCache();
+      globalThis.fetch = vi.fn(async () => resp(st));
+      expect(await probeWriteSupport(), `HTTP ${st}`).toBe(false);
+    }
+    for (const st of [200, 201, 409, 422]) {
+      resetWriteSupportCache();
+      globalThis.fetch = vi.fn(async () => resp(st));
+      expect(await probeWriteSupport(), `HTTP ${st}`).toBe(true);
+    }
+  });
+
+  it("сеть/CORS недоступны → read-only, без исключения (UI не падает)", async () => {
+    setLive();
     globalThis.fetch = vi.fn(async () => { throw new Error("network down"); });
     expect(await probeWriteSupport()).toBe(false);
   });
 
-  it("кэш на сессию: повторный вызов не делает второй OPTIONS; force перепроверяет", async () => {
-    setLive(true);
-    const f = vi.fn(async () => new Response(null, { status: 204, headers: { "Access-Control-Allow-Methods": "GET, POST, OPTIONS" } }));
+  it("кэш на сессию: повторный вызов не делает второй запрос; force перепроверяет", async () => {
+    setLive();
+    const f = vi.fn(async () => resp(400));
     globalThis.fetch = f;
     await probeWriteSupport();
     await probeWriteSupport();
@@ -132,15 +155,16 @@ describe("FE-001 этап 2: write доступен по факту preflight OP
     expect(f).toHaveBeenCalledTimes(2);
   });
 
-  it("OPTIONS шлётся без ключа (preflight не должен требовать секрет) и с запросом POST", async () => {
-    setLive(true);
-    const f = vi.fn(async () => new Response(null, { status: 204, headers: { "Access-Control-Allow-Methods": "GET, POST, OPTIONS" } }));
+  it("пробный запрос: POST с телом {} на Base URL, с ключом; тело неполное — документ не создаётся", async () => {
+    setLive();
+    const f = vi.fn(async () => resp(400));
     globalThis.fetch = f;
     await probeWriteSupport();
     const [url, init] = f.mock.calls[0];
     expect(url).toContain("/api/v1/bounded-contexts");
-    expect(init.method).toBe("OPTIONS");
-    expect(init.headers["Access-Control-Request-Method"]).toBe("POST");
-    expect(JSON.stringify(init.headers)).not.toContain("test-key"); // ключ не уходит в preflight
+    expect(init.method).toBe("POST");
+    expect(init.body).toBe("{}");
+    expect(init.headers["X-Gravitee-Api-Key"]).toBe("test-key");
+    expect(JSON.parse(init.body)).toEqual({}); // пустое тело: required designId/name не выполнены
   });
 });

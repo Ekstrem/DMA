@@ -74,8 +74,15 @@ async function getJson(path) {
 
 /* ── Доступность записи (FE-001 этап 2): спрашиваем ШЛЮЗ, а не угадываем ────────────
  * Preview-стенд был GET-only (FE-007) — клиент блокировал write плашкой. После открытия
- * write-маршрутов (DO-002) тот же клиент должен писать, не меняя интерфейс. Признак берём
- * из preflight OPTIONS: Gravitee возвращает `Access-Control-Allow-Methods: GET, POST, OPTIONS`.
+ * write-маршрутов (DO-002) тот же клиент должен писать, не меняя интерфейс.
+ *
+ * Признак — ПРОБНЫЙ POST с заведомо неполным телом `{}`: сервис отвечает 400 на валидации,
+ * ничего не создавая. 400/409/422/2xx ⇒ запрос дошёл до сервиса (write открыт);
+ * 401/403 ⇒ нет доступа; 404/405/501 ⇒ write закрыт шлюзом.
+ *
+ * Почему не preflight OPTIONS: `Access-Control-Allow-Methods` не входит в CORS-safelist и не
+ * экспонируется шлюзом (Expose-Headers: content-type, www-authenticate) — из браузера JS его
+ * не видит, OPTIONS-probe всегда давал false. Проверено на живом стенде 2026-12-10.
  * Кэш на сессию: один запрос, не на каждое действие. force=true — перепроверить.
  */
 
@@ -85,20 +92,16 @@ let writeSupportCache = null;
 export async function probeWriteSupport({ force = false } = {}) {
   if (!isLiveMode()) return false;
   if (writeSupportCache !== null && !force) return writeSupportCache;
-  const { baseUrl } = getSettings();
+  const { baseUrl, apiKey } = getSettings();
   try {
     const res = await fetch(baseUrl, {
-      method: "OPTIONS",
-      headers: {
-        Origin: typeof location !== "undefined" ? location.origin : "http://127.0.0.1:5180",
-        "Access-Control-Request-Method": "POST",
-        "Access-Control-Request-Headers": "content-type,x-gravitee-api-key",
-      },
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json", "X-Gravitee-Api-Key": apiKey },
+      body: "{}", // неполное тело: 400 на валидации, документ не создаётся
     });
-    const allow = String(res.headers.get("Access-Control-Allow-Methods") || "").toUpperCase();
-    writeSupportCache = Boolean(res.ok) && allow.includes("POST");
+    writeSupportCache = [200, 201, 400, 409, 422].includes(res.status);
   } catch {
-    writeSupportCache = false; // шлюз недоступен — считаем read-only, не роняем UI
+    writeSupportCache = false; // сеть/CORS недоступны — считаем read-only, не роняем UI
   }
   return writeSupportCache;
 }
