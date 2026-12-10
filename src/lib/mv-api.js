@@ -132,6 +132,10 @@ export function viewToDefinition(view) {
     }
     def.projections.push(rule);
   }
+  // Канон и DTO СОГЛАСОВАНЫ (пятый SHA + правка @MRD c465ca6): legacy-текст — viewDefinition.sourceFields
+  // СТРОКОЙ. Отправляем как есть; документный sourceFields (объект) остаётся только для чтения старых данных.
+  const lines = legacyOfView(view);
+  if (lines.length) def.sourceFields = lines.join("\n");
   return def;
 }
 
@@ -153,7 +157,10 @@ export function legacyOfView(view) {
   return lines;
 }
 
-/** Legacy-текст всего документа: `{ "view:<tableName>": "<строки через \n>" }` — объект, как требует DTO. */
+/**
+ * Legacy-текст по всем View — только для СВЕРКИ/отладки; в запрос уходит view-level строка (канон),
+ * документный объект не отправляется.
+ */
 export function mvSourceFieldsOf(mv) {
   const out = {};
   for (const v of mv.views || []) {
@@ -169,11 +176,9 @@ export function mvSourceFieldsOf(mv) {
  * назначенные сервисом ключи приходят из ответа/повторного чтения и хранятся в строках (_viewKey, read-only).
  */
 export function mvStateToDocument(mv) {
-  const sourceFields = mvSourceFieldsOf(mv);
   return {
     contextName: mv.contextName,
     views: (mv.views || []).filter((v) => !isBlank(v.tableName)).map(viewToDefinition),
-    ...(Object.keys(sourceFields).length ? { sourceFields } : {}),
   };
 }
 
