@@ -11,7 +11,7 @@ import { describeCommandError } from "../lib/commands-api";
  * чужой MV, неверная пагинация, неизвестный endpoint) — сервис отвечает на такое `400` уже в Draft.
  * ПУСТУЮ структуру Draft принимает (`Start 200`), её ловит `publishBlockers` перед Publish.
  */
-export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDeprecate, showToast, publishBlockers = null, saveBlockers = null, docLabel = "Канвас" }) {
+export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDeprecate, showToast, publishBlockers = null, saveBlockers = null, docLabel = "Канвас", extra = null }) {
   const [busy, setBusy] = useState(null);
   const [reason, setReason] = useState("");
   const live = isLiveMode();
@@ -73,6 +73,7 @@ export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDepre
         )}
       </span>
       <span className="flex-1" />
+      {extra}
       {readOnly && (
         <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 text-xs font-medium" title={writeSupport === null ? "Проверяю доступность записи на шлюзе (пробным POST)" : "Шлюз принимает только GET — запись недоступна"}>
           {writeSupport === null ? "проверяю запись…" : "read-only: шлюз принимает только GET"}
