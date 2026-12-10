@@ -54,14 +54,18 @@ function makeState() {
     designId: null,
     tab: INITIAL_TAB,
     bc: null,
+    aggV: null,
+    cmdV: null,
+    mvV: null,
+    queryV: null,
     loaded,
     setDesignId(v) { this.designId = v; },
     setTab(v) { this.tab = v; },
     setBc(v) { this.bc = v; },
-    setAgg() { loaded.agg++; },
-    setCmd() { loaded.cmd++; },
-    setMv() { loaded.mv++; },
-    setQuery() { loaded.query++; },
+    setAgg(v) { loaded.agg++; this.aggV = v; },
+    setCmd(v) { loaded.cmd++; this.cmdV = v; },
+    setMv(v) { loaded.mv++; this.mvV = v; },
+    setQuery(v) { loaded.query++; this.queryV = v; },
     showToast(m) { loaded.toasts.push(m); },
   };
   return s;
@@ -93,7 +97,15 @@ describe("вкладка 0 — базовый поток (демо-режим)",
     expect(s.tab).toBe("bc");
     expect(startCalls()).toBe(before);
     expect(s.bc.name).toBe("Партнёры (Partners)");
-    expect(s.loaded.agg).toBe(0); // реальный документ — демо других вкладок не подставляется
+    // Демо других вкладок НЕ подставляется. Вкладка 2 с 2026-12-10 18:2x заполняется агрегатом КОНТЕКСТА
+    // из снимка 03-ddd (материализованное представление) — редактируемая форма, не текст документа;
+    // Command/Query/MV — пустые формы с contextName выбранного контекста.
+    expect(s.aggV.name).toBe("Partner (Партнёр)");
+    expect(s.aggV._fromSnapshot).toBe(true);
+    expect(s.aggV.transitions.length).toBeGreaterThan(0);
+    for (const k of ["cmdV", "mvV", "queryV"]) {
+      expect(s[k].contextName, `${k}.contextName`).toBe("Партнёры (Partners)");
+    }
   });
 
   it("Выбрать Chat загружает демо-документ и все 5 канвасов", async () => {
@@ -160,8 +172,8 @@ describe("FE-007: реестр по GET через Gravitee", () => {
     expect(isLiveMode()).toBe(false);
   });
 
-  it("метка режима: live — «preview · live · read-only», иначе — «snapshot · <дата> · <count>» (FE-011)", () => {
-    expect(registryModeLabel(true)).toBe("preview · live · read-only");
+  it("метка режима: live — «preview · live», иначе — «snapshot · <дата> · <count>» (FE-011)", () => {
+    expect(registryModeLabel(true)).toBe("preview · live");
     expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · 2026-12-10 · ${SNAPSHOT_META.count}`);
     expect(registryModeLabel(false, SNAPSHOT_META)).not.toMatch(/live|демо/i);
     expect(isLiveMode()).toBe(true); // в live-режиме метка preview показывается

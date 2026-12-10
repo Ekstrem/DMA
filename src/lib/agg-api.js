@@ -69,7 +69,11 @@ export function aggStateToDocument(agg) {
     })),
     transitions: (agg.transitions || []).filter((t) => !isBlankRow(t)).map((t) => ({ from: t.from, command: t.command, to: t.to })),
     invariants: (agg.invariants || []).filter((i) => !isBlankRow(i)).map((i) => ({ text: i.text })),
-    policies: (agg.policies || []).filter((p) => !isBlankRow(p)).map((p) => ({ sourceText: p.text })),
+    // Поля condition/action обязаны ПРИСУТСТВОВАТЬ в DTO (PolicyDefinition, deny_unknown_fields), но остаются
+    // ПУСТЫМИ: разбивку текста подтверждает человек. Сервис это допускает в Draft (пустые condition/action →
+    // ошибка только на Publish: «policies: condition and action are required at Publish»), поэтому Draft/Start
+    // проходят, а Publish честно блокируется до разбивки (@AR e470a14a: structure не выдумываем).
+    policies: (agg.policies || []).filter((p) => !isBlankRow(p)).map((p) => ({ condition: "", action: "", sourceText: p.text })),
     commands: (agg.commands || []).filter((c) => !isBlankRow(c)).map((c) => ({ name: c.name, inputVo: splitList(c.inputVo), description: c.description })),
     events: (agg.events || []).filter((e) => !isBlankRow(e)).map((e) => ({ name: e.name, changedVo: splitList(e.changedVo), when: e.when })),
     tps: agg.tps,

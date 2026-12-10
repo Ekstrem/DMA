@@ -37,9 +37,12 @@ describe("К1: Pages-сборка показывает все контексты
   });
 
   it("реестр ищет и фильтрует по снимку (q/status), total — полный", () => {
+    // статусы — из данных, не из ожидания «все Draft»: снимок перезаписывается `npm run snapshot`,
+    // и после миграции/публикации @AR статусы в нём меняются (2026-12-10: 13 Published / 3 Draft)
+    const byStatus = SNAPSHOT_DOCUMENTS.reduce((acc, d) => ({ ...acc, [d.status]: (acc[d.status] ?? 0) + 1 }), {});
     expect(listSnapshot({ q: "журнал" }).total).toBe(1);
-    expect(listSnapshot({ status: "Draft" }).total).toBe(17);
-    expect(listSnapshot({ status: "Published" }).total).toBe(0);
+    expect(listSnapshot({ status: "Draft" }).total).toBe((byStatus.Draft ?? 0) + 1); // + демо Chat (Draft)
+    expect(listSnapshot({ status: "Published" }).total).toBe(byStatus.Published ?? 0);
     expect(listSnapshot({ page: 1, pageSize: 10 }).items).toHaveLength(10);
   });
 
@@ -173,7 +176,7 @@ describe("К3: обновление снимка — одна команда npm
 
 describe("К4: метка источника «snapshot · <дата> · <count>» вместо live/demo", () => {
   it("registryModeLabel: live → preview·live·read-only; иначе — snapshot с датой и числом", () => {
-    expect(registryModeLabel(true)).toBe("preview · live · read-only");
+    expect(registryModeLabel(true)).toBe("preview · live");
     expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · 2026-12-10 · ${SNAPSHOT_META.count}`);
     expect(registryModeLabel(false, SNAPSHOT_META)).not.toMatch(/live|демо/i);
   });
@@ -189,7 +192,7 @@ describe("К5: named tests — маппинг detailToBcState на всех до
       const bc = detailToBcState(d);
       expect(bc.name, d.name).toBe(d.name);
       expect(bc._apiVersion).toBe(d.version);
-      expect(bc._apiStatus).toBe("Draft");
+      expect(bc._apiStatus).toBe(d.status); // статус — как есть из документа
       expect(bc._apiId).toBe(d.id);
       expect(bc._designId).toBe(d.designId);
       expect(bc.inbound.length, `${d.name}.inbound`).toBe(d.inbound.length);
@@ -238,20 +241,26 @@ describe("К5: named tests — маппинг detailToBcState на всех до
   });
 });
 
-describe("К6: status показывается как есть (Draft) — станет Published после повторного импорта без правок клиента", () => {
-  it("все 16 — Draft v1, маппинг не подменяет статус", () => {
+describe("К6: status показывается как есть — маппинг не подменяет статус документа", () => {
+  it("каждый документ снимка сохраняет свой статус (Draft/Published/Deprecated), статусов вне enum нет", () => {
+    const allowed = new Set(["Draft", "Published", "Deprecated"]);
+    const seen = new Set();
     for (const d of SNAPSHOT_DOCUMENTS) {
-      expect(d.status).toBe("Draft");
-      expect(detailToBcState(d)._apiStatus).toBe("Draft");
+      expect(allowed.has(d.status), `${d.name}: статус ${d.status}`).toBe(true);
+      expect(detailToBcState(d)._apiStatus, d.name).toBe(d.status);
+      seen.add(d.status);
     }
+    expect(seen.size).toBeGreaterThan(0);
   });
 });
 
-/* ── Вкладка Aggregate: 14 агрегатов из снимка «как есть» (решение владельца 2026-12-10 10:40, 6cca7d9e) ── */
+/* ── Снимок агрегатов 03-ddd (решение владельца 2026-12-10 10:40, 6cca7d9e) ──
+ * ВАЖНО (2026-12-10 17:50): вкладка 2 снова ФОРМА агрегата (каркас) — снимок агрегатов остаётся данными
+ * (регенерируется `npm run snapshot`), но НЕ рендерится: см. skeleton-restore.test.jsx. */
 
 import adc from "../data/adc-snapshot.json";
 
-describe("К1 (агрегаты): вкладка показывает 14 агрегатов из снимка; секции — из sourceText, без выдумывания структуры", () => {
+describe("К1 (агрегаты): данные снимка 14 агрегатов — структура и отсутствие выдуманных полей", () => {
   it("14 агрегатов, у каждого contextName/aggregateName/sectionNames/sourceText; секции совпадают с sourceText", () => {
     expect(adc.count).toBe(14);
     expect(adc.items).toHaveLength(14);
@@ -324,14 +333,16 @@ describe("FE-013/ADR-002: snapshot переносит только докуме�
   });
 
   it("реестр: метка по флагу SNAPSHOT_STALE; подсказка — фиксированный текст без служебной причины", () => {
-    expect(SNAPSHOT_STALE).toEqual({ stale: true, since: expect.any(String) }); // текущий снимок помечен @AR (6821cf1)
-    expect(SNAPSHOT_STALE).not.toHaveProperty("reason");
-    expect(staleLabel(SNAPSHOT_STALE)).toBe("снимок устарел · статусы не актуальны");
-    expect(staleHint(SNAPSHOT_STALE)).toMatch(/Снимок снят до последней миграции/);
-    expect(staleHint(SNAPSHOT_STALE)).not.toMatch(/DO-007|e13d505|migration_status/);
-    // после пересъёма @DO (stale удалён) — метки и подсказки нет
+    // Форма флага — инвариант (проверяется на литерале), наличие во данных — факт снимка:
+    // снимок переснят 2026-12-10 14:44 → stale отсутствует, метки на экране нет; служебная причина не переносится никогда.
+    const flagged = { stale: true, since: "2026-12-10T11:11Z" };
+    expect(staleLabel(flagged)).toBe("снимок устарел · статусы не актуальны");
+    expect(staleHint(flagged)).toMatch(/Снимок снят до последней миграции/);
+    expect(staleHint(flagged)).not.toMatch(/DO-007|e13d505|migration_status/);
     expect(staleLabel(null)).toBeNull();
     expect(staleHint(null)).toBe("");
+    expect(staleLabel(SNAPSHOT_STALE)).toBe(SNAPSHOT_STALE ? "снимок устарел · статусы не актуальны" : null);
+    expect(SNAPSHOT_STALE ?? {}).not.toHaveProperty("reason"); // причина (@AR b92686c2) в данные не попадает
   });
 
   it("verification (ADR-002): null проходит; object с result ∈ {consistent, drift, unverifiable} проходит; иное — отказ", () => {

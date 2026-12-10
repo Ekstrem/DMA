@@ -18,9 +18,25 @@ import { loadAggregateByDesignLive, detailToAggState } from "./agg-api";
 import { loadMvByDesignLive, detailToMvState } from "./mv-api";
 import { loadCmdByDesignLive, detailToCmdState } from "./cmd-api";
 import { loadQueryByDesignLive, detailToQueryState } from "./query-api";
+import { firstSnapshotAggState, snapshotAggregatesOf } from "./agg-from-snapshot";
 
 /** Пустая форма ADC с createdWhen (обязателен в DTO): значение задаётся при создании формы, не при отправке. */
 const emptyAgg = () => ({ ...initAgg(), createdWhen: new Date().toISOString() });
+
+/**
+ * Пустые канвасы остальных четырёх вкладок для выбранного контекста (каркас DMA: формы редактируются).
+ * contextName — из документа BCC, чтобы Save был возможен без повторного ввода имени контекста;
+ * если в сервисе документов нет, вкладки показывают пустую форму ЭТОГО контекста, а не данные прошлого выбора.
+ */
+export function emptyCanvasStates(contextName = "") {
+  const ctx = String(contextName ?? "");
+  return {
+    agg: emptyAgg(),
+    cmd: { ...initCmd(), contextName: ctx },
+    mv: { ...initMV(), contextName: ctx },
+    query: { ...initQuery(), contextName: ctx },
+  };
+}
 
 export const INITIAL_TAB = "ctx";
 
@@ -35,11 +51,12 @@ export function EXPORT_TARGET(tab) {
 }
 
 /**
- * Метка режима реестра на вкладке 0: live — «preview · live · read-only», иначе — снимок «snapshot · <дата> · N»
- * (FE-011). Компонент и тест используют одну функцию.
+ * Метка режима реестра на вкладке 0: live — «preview · live» (доступность ЗАПИСИ определяет шлюз:
+ * плашка read-only/probe живёт в панели канваса, а не здесь — после DO-002 запись открыта, метка «read-only» лгала);
+ * иначе — снимок «snapshot · <дата> · N» (FE-011). Компонент и тест используют одну функцию.
  */
 export function registryModeLabel(live, snapshotMeta = null) {
-  if (live) return "preview · live · read-only";
+  if (live) return "preview · live";
   const day = String(snapshotMeta?.fetchedAt || "").slice(0, 10);
   return `snapshot · ${day} · ${snapshotMeta?.count ?? 0}`;
 }
@@ -77,6 +94,7 @@ export function createRegistryController(app) {
         app.setCmd(demoCmd());
         app.setMv(demoMv());
         app.setQuery(demoQuery());
+        app.setAggOptions?.([]);
         app.setTab("bc");
         app.showToast(`Выбран демо-набор: ${item.name} (${item.status})`);
         return true;
@@ -84,34 +102,47 @@ export function createRegistryController(app) {
       // Live (стенд) и snapshot (FE-011) — один путь: полный документ → detailToBcState (тот же маппинг)
       try {
         const detail = await getCanvas(item.id);
-        app.setBc(detailToBcState(detail)); // version/status — из detail, как есть
-        // FE-002 этап 2: подтянуть ADC-документ выбранного дизайна (если есть); ошибка ADC не блокирует BCC
+        const bcState = detailToBcState(detail); // version/status — из detail, как есть
+        app.setBc(bcState);
+        const ctxName = bcState.name || item.name || "";
+        // Каркас DMA: все пять вкладок относятся к ВЫБРАННОМУ контексту. Сначала — чистое состояние
+        // этого контекста (никаких документов прошлого выбора), затем live-документы, если они есть.
+        const fresh = emptyCanvasStates(ctxName);
+        app.setAgg(fresh.agg);
+        app.setCmd(fresh.cmd);
+        app.setMv(fresh.mv);
+        app.setQuery(fresh.query);
+        /* Агрегаты контекста из материализованного представления 03-ddd (снимок): вкладка 2 показывает
+           РЕДАКТИРУЕМУЮ форму с данными агрегата, а не пустую форму и не текст документа.
+           Если сервис отдал документ ADC (live) — он приоритетнее снимка (ниже перезапишет). */
+        const snapAggs = snapshotAggregatesOf(ctxName);
+        app.setAggOptions?.(snapAggs.map((a) => ({ key: a.aggregateName, origin: a.contextDir, aggregate: a })));
+        if (snapAggs.length) app.setAgg(firstSnapshotAggState(ctxName));
+        // FE-002/003/004/005 этап 2: документы выбранного дизайна (если есть); ошибка одной вкладки не блокирует другие
         if (isLiveMode()) {
           try {
             const list = await loadAggregateByDesignLive(item.designId);
-            app.setAgg(list && list.length ? detailToAggState(list[0]) : emptyAgg());
+            if (list && list.length) app.setAgg(detailToAggState(list[0]));
           } catch {
-            app.setAgg(emptyAgg());
+            /* остаётся форма из снимка */
           }
-          // FE-005 etap 2: MV-documents of the design (0..N) -> tab 5 opens the first projection
           try {
             const mvs = await loadMvByDesignLive(item.designId);
-            app.setMv(mvs && mvs.length ? detailToMvState(mvs[0]) : initMV());
+            if (mvs && mvs.length) app.setMv(detailToMvState(mvs[0]));
           } catch {
-            app.setMv(initMV());
+            /* остаётся пустая форма контекста */
           }
-          // FE-003/004: Command API and Query API documents of the design (live transport written against DTO)
           try {
             const cmds = await loadCmdByDesignLive(item.designId);
-            app.setCmd(cmds && cmds.length ? detailToCmdState(cmds[0]) : initCmd());
+            if (cmds && cmds.length) app.setCmd(detailToCmdState(cmds[0]));
           } catch {
-            app.setCmd(initCmd());
+            /* остаётся пустая форма контекста */
           }
           try {
             const queries = await loadQueryByDesignLive(item.designId);
-            app.setQuery(queries && queries.length ? detailToQueryState(queries[0]) : initQuery());
+            if (queries && queries.length) app.setQuery(detailToQueryState(queries[0]));
           } catch {
-            app.setQuery(initQuery());
+            /* остаётся пустая форма контекста */
           }
         }
       } catch (e) {
@@ -126,12 +157,14 @@ export function createRegistryController(app) {
     /** Создать новый дизайн: новый designId, чистые канвасы, вкладка 1. Start — при первом Save (FE-001). */
     create() {
       const id = crypto.randomUUID();
+      const fresh = emptyCanvasStates("");
       app.setDesignId(id);
       app.setBc(initBC());
-      app.setAgg(emptyAgg());
-      app.setCmd(initCmd());
-      app.setMv(initMV());
-      app.setQuery(initQuery());
+      app.setAgg(fresh.agg);
+      app.setCmd(fresh.cmd);
+      app.setMv(fresh.mv);
+      app.setQuery(fresh.query);
+      app.setAggOptions?.([]);
       app.setTab("bc");
       app.showToast(`Новый дизайн: ${id.slice(0, 8)}…`);
     },

@@ -410,4 +410,15 @@ describe("К7/К8: named tests покрывают список; write недос
     for (const t of VIEW_TYPES) expect(form).toContain(`"${t}"`);
     for (const a of PROJECTION_ACTIONS) expect(form).toContain(`"${a}"`);
   });
+
+  // Живой прогон 2026-12-10 (UI → Gravitee): тип «—» уходил как `type: ""`, сервис отвечал
+  // 400 «unknown variant ``, expected one of `Основная`, …» — значение вне enum отправлять нельзя.
+  it("не выбранный Тип НЕ отправляется как пустая строка (значение вне enum viewType); выбранный — уходит", () => {
+    const blank = viewToDefinition({ ...fullMv().views[0], type: "" });
+    expect("type" in blank).toBe(false);
+    const chosen = viewToDefinition({ ...fullMv().views[0], type: "Основная" });
+    expect(chosen.type).toBe("Основная");
+    // негативный контроль: строка «» действительно не входит в enum формы
+    expect(VIEW_TYPES).not.toContain("");
+  });
 });
