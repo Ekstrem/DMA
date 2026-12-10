@@ -93,7 +93,13 @@ export function indexDefinitionOf(text, tableName = "") {
   return null;
 }
 
-/** View формы → viewDefinition схемы; свободный/частичный текст → sourceFields (вне canonical). */
+/**
+ * View формы → viewDefinition схемы.
+ * Legacy-текст (частичные колонки, исходный affected) НЕ уходит per-view: в каноне
+ * `$defs.viewDefinition.sourceFields` описано СТРОКОЙ, а DTO ждёт map (`Option<Map<String, Value>>`) —
+ * живой прогон дал `400 invalid type: string, expected a map`. Canonical место — ПОЛЕ ДОКУМЕНТА
+ * `sourceFields` (объект): туда и складываем, ключи см. `mvSourceFieldsOf`.
+ */
 export function viewToDefinition(view) {
   const def = {
     ...(viewKeyToSend(view) !== undefined ? { viewKey: viewKeyToSend(view) } : {}), // иначе — сервис выведет slug из tableName
@@ -113,27 +119,49 @@ export function viewToDefinition(view) {
   const indexDefinitions = confirmed.length ? confirmed : def.indexes.map((t) => indexDefinitionOf(t, view.tableName)).filter(Boolean);
   if (indexDefinitions.length) def.indexDefinitions = indexDefinitions;
   if (view._queryContract) def.queryContract = view._queryContract; // не выдумывается: только если заполнено человеком
-  const source = [];
   for (const c of view.columns || []) {
     if (isBlankRow(c)) continue;
-    if (PARTIAL_COLUMN_MAPPING === "partialToSource" && COLUMN_FIELDS.some((f) => isBlank(c[f]))) {
-      source.push(`column: ${COLUMN_FIELDS.filter((f) => !isBlank(c[f])).map((f) => `${f}=${c[f]}`).join(", ")}`);
-      continue;
-    }
+    if (PARTIAL_COLUMN_MAPPING === "partialToSource" && COLUMN_FIELDS.some((f) => isBlank(c[f]))) continue; // текст → legacyOf
     def.columns.push({ column: c.column, dbType: c.dbType, source: c.source, queryDto: c.queryDto });
   }
   for (const p of view.projections || []) {
     if (isBlankRow(p)) continue;
     const rule = { event: p.event, action: p.action, affected: [] };
-    if (AFFECTED_MAPPING === "sourceFields") {
-      if (!isBlank(p.affected)) source.push(`projection ${p.event}#${p.action} affected: ${p.affected}`);
-    } else {
+    if (AFFECTED_MAPPING !== "sourceFields") {
       rule.affected = String(p.affected).split(",").map((s) => s.trim()).filter(Boolean);
     }
     def.projections.push(rule);
   }
-  if (source.length) def.sourceFields = source.join("\n");
   return def;
+}
+
+/** Legacy-текст одной View (частичные колонки и исходный affected) — в том же формате, что читает форма. */
+export function legacyOfView(view) {
+  const lines = [];
+  for (const c of view.columns || []) {
+    if (isBlankRow(c)) continue;
+    if (PARTIAL_COLUMN_MAPPING === "partialToSource" && COLUMN_FIELDS.some((f) => isBlank(c[f]))) {
+      lines.push(`column: ${COLUMN_FIELDS.filter((f) => !isBlank(c[f])).map((f) => `${f}=${c[f]}`).join(", ")}`);
+    }
+  }
+  for (const p of view.projections || []) {
+    if (isBlankRow(p)) continue;
+    if (AFFECTED_MAPPING === "sourceFields" && !isBlank(p.affected)) {
+      lines.push(`projection ${p.event}#${p.action} affected: ${p.affected}`);
+    }
+  }
+  return lines;
+}
+
+/** Legacy-текст всего документа: `{ "view:<tableName>": "<строки через \n>" }` — объект, как требует DTO. */
+export function mvSourceFieldsOf(mv) {
+  const out = {};
+  for (const v of mv.views || []) {
+    if (isBlank(v.tableName)) continue;
+    const lines = legacyOfView(v);
+    if (lines.length) out[`view:${v.tableName}`] = lines.join("\n");
+  }
+  return out;
 }
 
 /**
@@ -141,9 +169,11 @@ export function viewToDefinition(view) {
  * назначенные сервисом ключи приходят из ответа/повторного чтения и хранятся в строках (_viewKey, read-only).
  */
 export function mvStateToDocument(mv) {
+  const sourceFields = mvSourceFieldsOf(mv);
   return {
     contextName: mv.contextName,
     views: (mv.views || []).filter((v) => !isBlank(v.tableName)).map(viewToDefinition),
+    ...(Object.keys(sourceFields).length ? { sourceFields } : {}),
   };
 }
 
@@ -158,7 +188,11 @@ export function detailToMvState(d) {
     _storedViews: (d.views || []).map((v) => ({ viewKey: v.viewKey, tableName: v.tableName, type: v.type })), // устойчивые ключи для последующих Save
     contextName: d.contextName ?? "",
     views: (d.views ?? []).map((v) => {
-      const srcLines = String(v.sourceFields || "").split("\n").filter(Boolean); // sourceFields — уровня View
+      // legacy-текст читается из ДОКУМЕНТНОГО sourceFields (объект, ключ `view:<tableName>`);
+      // строковое поле уровня View поддерживается только для чтения старых документов (в DTO — map)
+      const legacyMap = d.sourceFields && typeof d.sourceFields === "object" ? d.sourceFields : {};
+      const legacyText = legacyMap[`view:${v.tableName}`] ?? (typeof v.sourceFields === "string" ? v.sourceFields : "");
+      const srcLines = String(legacyText || "").split("\n").filter(Boolean);
       const partialColumns = srcLines.filter((l) => l.startsWith("column: ")).map((l) => {
         const parts = l.slice("column: ".length).split(", ").map((kv) => kv.split("="));
         return Object.fromEntries(parts.map(([k, val]) => [k, val]));
