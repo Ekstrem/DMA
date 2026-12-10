@@ -61,11 +61,11 @@ describe("К2: снимок в репозитории как данные; кл�
     expect(j.count).toBe(SNAPSHOT_META.count);
   });
 
-  it("в src/data нет ts.net (URL стенда) и ключей", () => {
+  it("в src/data нет URL стенда (ts.net / stand.invalid) и значений-секретов", () => {
     const files = fs.readdirSync(dataDir);
     for (const f of files) {
       const t = fs.readFileSync(path.join(dataDir, f), "utf8");
-      expect(t, `${f}: ts.net`).not.toMatch(/ts\.net/i);
+      expect(t, `${f}: URL стенда`).not.toMatch(/ts\.net|stand\.invalid/i);
       expect(t, `${f}: значение-секрет`).not.toMatch(/(api[-_]?key|token|authorization|secret|password)["']?\s*[:=]\s*["']?[A-Za-z0-9_.-]{16,}["']?/i);
     }
   });
@@ -102,14 +102,14 @@ describe("К3: обновление снимка — одна команда npm
       const writeFixture = (name, snap) => fs.writeFileSync(path.join(src, "docs/arch/design/migration/snapshot", name), JSON.stringify(snap));
       // валидный агрегатный снимок + реестр с утечкой URL стенда
       writeFixture("adc-aggregates.snapshot.json", { artifact: "aggregate-design-canvas", fetchedAt: "2026-12-10T07:44:34+00:00", count: 1, items: [{ contextName: "C", aggregateName: "A", profile: null, sectionNames: ["1. Name"], sourceText: { "1. Name": "x" } }] });
-      writeFixture("bcc-registry.snapshot.json", { source: "https://xdiary-vps1.taile0b6ee.ts.net", fetchedAt: "2026-12-10T07:48:49+00:00", count: 1, items: [{ id: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", designId: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", name: "X", status: "Draft", version: 1, inbound: [], outbound: [], language: [], decisions: [], assumptions: [], relationships: [], sourceFields: { note: "see https://xdiary-vps1.taile0b6ee.ts.net" } }] });
+      writeFixture("bcc-registry.snapshot.json", { source: "https://stand.invalid", fetchedAt: "2026-12-10T07:48:49+00:00", count: 1, items: [{ id: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", designId: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", name: "X", status: "Draft", version: 1, inbound: [], outbound: [], language: [], decisions: [], assumptions: [], relationships: [], sourceFields: { note: "see https://stand.invalid" } }] });
       let failed = false, stderr = "";
       try {
         execFileSync(process.execPath, [path.resolve(DMA, "scripts/snapshot.mjs")], { cwd: DMA, stdio: "pipe", env: { ...process.env, SNAPSHOT_DIR: src, SNAPSHOT_OUT: out } });
       } catch (e) { failed = true; stderr = String(e.stderr || ""); }
       expect(failed).toBe(true);
       expect(stderr).toMatch(/отклонён/);
-      expect(stderr).toMatch(/ts\.net/);
+      expect(stderr).toMatch(/stand\.invalid/);
       expect(fs.existsSync(path.join(out, "bcc-snapshot.json"))).toBe(false); // утечка не записана
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
@@ -136,7 +136,7 @@ describe("К3: обновление снимка — одна команда npm
   it("скрипт удаляет URL стенда из source и проверяет форму (count = items, id = designId, уникальные designId)", () => {
     const src = fs.readFileSync(path.resolve(DMA, "scripts/snapshot.mjs"), "utf8");
     expect(src).toMatch(/delete snap\.source/);
-    expect(src).toMatch(/FORBIDDEN_HOST/);
+    expect(src).toMatch(/FORBIDDEN_HOSTS/);
     expect(src).toMatch(/id !== d\.designId/);
     expect(src).toMatch(/duplicate designId/);
   });
@@ -279,7 +279,7 @@ describe("К1 (агрегаты): вкладка показывает 14 агр�
 
   it("в данных агрегатов нет URL стенда и значений-секретов (текст канваса с «apiKey» — не секрет)", () => {
     const raw = fs.readFileSync(path.resolve(DMA, "src/data/adc-snapshot.json"), "utf8");
-    expect(raw).not.toMatch(/ts\.net/i);
+    expect(raw).not.toMatch(/ts\.net|stand\.invalid/i);
     expect(raw).not.toMatch(/(api[-_]?key|token|authorization|secret|password)["']?\s*[:=]\s*["']?[A-Za-z0-9_.-]{16,}["']?/i);
   });
 });
