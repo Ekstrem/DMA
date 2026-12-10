@@ -22,6 +22,7 @@
  */
 
 import { createCommandEngine, createMockStore, runCommand, CommandError, describeCommandError, canonicalJson } from "./command-engine.js";
+import { liveOn, liveJson as liveJsonShared } from "./live-transport";
 
 export { CommandError, describeCommandError };
 
@@ -271,7 +272,58 @@ export function commandApiMarkdown(d) {
  * Команда над состоянием формы. apiVersion — из поля `version` (SemVer). Повторный Save → /draft того же commandApiId.
  * Новая major = новый документ: Start с другой apiVersion.
  */
+
+/* -- Live transport Command API (FE-003 stage 2) ----------------------
+ * Written against the DTO (command-api-internal-contracts/src/dto.rs), not the Gravitee spec:
+ * the published spec is stale until @DO re-imports it after the 4th mrd:-SHA (@AR 5e9e5692).
+ * Identity: designId + apiVersion; document id: commandApiId.
+ */
+const CMD_ARTIFACT = "command-apis";
+const liveJson = (method, path, body) => liveJsonShared(CMD_ARTIFACT, method, path, body, CommandError);
+
+function fromLiveCmd(r, cmd, designId) {
+  const response = { version: r?.version, status: r?.status, result: r?.result ?? "Success", reasons: r?.reasons ?? [] };
+  const next = {
+    ...cmd,
+    _apiId: r?.commandApiId ?? cmd._apiId,
+    _designId: r?.designId ?? designId ?? cmd._designId,
+    _apiVersion: r?.version ?? cmd._apiVersion,
+    _apiStatus: r?.status ?? cmd._apiStatus,
+    _apiResult: response.result,
+    _apiReasons: response.reasons,
+  };
+  return { response, next };
+}
+
+async function liveCmdCommand(kind, cmd, { designId, reason }) {
+  const doc = cmdStateToDocument(cmd);
+  const extra = sourceParts(cmd); // sourceResponseDto: только заполненное человеком (canonical не выдумываем)
+  const id = cmd._apiId;
+  const expectedVersion = cmd._apiVersion;
+  if (kind === "start") {
+    if (!designId) throw new CommandError(0, "Нет designId — выберите контекст во вкладке 0");
+    const r = await liveJson("POST", "", { designId, ...doc, ...extra });
+    return fromLiveCmd(r, cmd, designId);
+  }
+  if (!id) throw new CommandError(0, "Документ ещё не создан: сначала Start");
+  if (kind === "save") {
+    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion, ...doc, ...extra });
+    return fromLiveCmd(r, cmd);
+  }
+  const body = kind === "deprecate" ? { expectedVersion, reason } : { expectedVersion };
+  const r = await liveJson("POST", `/${encodeURIComponent(id)}/${kind}`, body);
+  return fromLiveCmd(r, cmd);
+}
+
+/** Live read: Command API documents of the design (0..N) — canonical by-design path only. */
+export async function loadCmdByDesignLive(designId) {
+  if (!liveOn()) return null;
+  const arr = await liveJson("GET", `/by-design/${encodeURIComponent(designId)}`);
+  return Array.isArray(arr) ? arr : [];
+}
+
 export async function executeCmdCommand(kind, cmd, { designId, writeEnabled = true, reason = "" } = {}) {
+  if (liveOn()) return liveCmdCommand(kind, cmd, { designId, reason });
   const { engine } = ensure();
   const doc = { ...cmdStateToDocument(cmd), ...sourceParts(cmd) };
   if (kind === "start" && !designId) throw new CommandError(0, "Нет designId — выберите контекст во вкладке 0");
