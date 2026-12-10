@@ -547,6 +547,36 @@ export async function loadMvByDesignLive(designId) {
   return Array.isArray(arr) ? arr : [];
 }
 
+/**
+ * КАТАЛОГ ПРОЕКЦИЙ для экрана «API» (уточнение владельца 2026-12-10: «фронт смотрит на MV, а архитектор
+ * выгрузил туда данные гравити»). Фронт НЕ ходит в Gravitee: читает MV-сервис и показывает проекции.
+ *
+ * Используем только то, что реально отдаёт read-side `by-design/{designId}`: документ (materializedViewId,
+ * contextName, status, version) и его Views (viewKey, tableName, type, columns[], projections[]). Ничего не
+ * досоздаём: если @AR выгрузит каталог Gateway как Views, он появится здесь теми же полями.
+ */
+export function mvCatalogOf(docs) {
+  return (docs ?? []).map((d) => ({
+    id: d.materializedViewId ?? null,
+    contextName: d.contextName ?? "",
+    status: d.status ?? "",
+    version: d.version ?? null,
+    views: (d.views ?? []).map((v) => ({
+      viewKey: v.viewKey ?? "",
+      tableName: v.tableName ?? "",
+      type: v.type ?? "",
+      columns: (v.columns ?? []).length,
+      projections: (v.projections ?? []).length,
+      readModelClass: v.readModelClass ?? "",
+    })),
+  }));
+}
+
+/** Сколько всего проекций в каталоге (для метки «проекций: N»). */
+export function mvCatalogCount(catalog) {
+  return (catalog ?? []).reduce((acc, d) => acc + (d.views?.length ?? 0), 0);
+}
+
 export async function executeMvCommand(kind, mv, { designId, writeEnabled = true, reason = "" } = {}) {
   if (liveOn()) return liveMvCommand(kind, mv, { designId, reason });
   const { engine, store } = ensure();

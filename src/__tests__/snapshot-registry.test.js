@@ -19,9 +19,10 @@ const DMA = path.resolve(fileURLToPath(new URL("../", import.meta.url)), "..");
 describe("К1: Pages-сборка показывает все контексты снимка (16); документы полные", () => {
   it("реестр (без live): total 17 = 16 снимка + демо Chat; все 16 — реальные XDiary/Chat", async () => {
     const r = await listCanvases({ page: 1, pageSize: 50 });
-    expect(SNAPSHOT_META.count).toBe(16);
-    expect(r.total).toBe(17);
-    expect(r.items.filter((i) => !i.demo).length).toBe(16);
+    // количество берём из данных: снимок пересъёмывается, состав реестра меняется (2026-12-11: 21 = 16 + 5 канвасов DTF)
+    expect(SNAPSHOT_META.count).toBe(SNAPSHOT_DOCUMENTS.length);
+    expect(r.total).toBe(SNAPSHOT_META.count + 1); // + демо Chat
+    expect(r.items.filter((i) => !i.demo).length).toBe(SNAPSHOT_META.count);
     expect(r.items.find((i) => i.designId === DEMO_CHAT.designId)?.demo).toBe(true);
   });
 

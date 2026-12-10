@@ -14,7 +14,7 @@ import { liveJson, liveBase, liveOn } from "./lib/live-transport";
 import { CommandError } from "./lib/command-engine";
 import { createRegistryController, INITIAL_TAB, TAB_ORDER, EXPORT_TARGET } from "./lib/registry-flow";
 import { saveCanvas, executeCommand } from "./lib/commands-api";
-import { saveMaterializedView, executeMvCommand, publishBlockers, mvStateToDocument, materializedViewOpenApi } from "./lib/mv-api";
+import { saveMaterializedView, executeMvCommand, publishBlockers, mvStateToDocument, materializedViewOpenApi, loadMvByDesignLive } from "./lib/mv-api";
 import { saveAggregateDesign, executeAggCommand } from "./lib/agg-api";
 import { saveCommandApi, executeCmdCommand, cmdStateToDocument, commandApiOpenApi } from "./lib/cmd-api";
 import { saveQueryApi, executeQueryCommand, queryPublishBlockers, queryDraftBlockers, queryStateToDocument, queryApiOpenApi } from "./lib/query-api";
@@ -298,7 +298,7 @@ export default function App({ initialTab = INITIAL_TAB }) {
             <CanvasActions
               bc={cmd}
               docLabel="Command API"
-              extra={<ApiContractPanel openapi={commandApiOpenApi(cmdStateToDocument(cmd))} docLabel="Command API" fileName="command-api.openapi.json" liveBase={liveOn() ? liveBase("command-apis") : ""} openapiPath={cmd._apiId ? `/${cmd._apiId}/openapi` : "/{id}/openapi"} liveHint={liveOn() ? "сначала сохраните документ — живая спека отдаётся по {id}" : "живой источник доступен при настроенном шлюзе"} loadLive={liveOn() && cmd._apiId ? () => liveJson("command-apis", "GET", `/${cmd._apiId}/openapi`, undefined, CommandError) : null} />}
+              extra={<ApiContractPanel loadMv={liveOn() && designId ? () => loadMvByDesignLive(designId) : null} openapi={commandApiOpenApi(cmdStateToDocument(cmd))} docLabel="Command API" fileName="command-api.openapi.json" liveBase={liveOn() ? liveBase("command-apis") : ""} openapiPath={cmd._apiId ? `/${cmd._apiId}/openapi` : "/{id}/openapi"} liveHint={liveOn() ? "сначала сохраните документ — живая спека отдаётся по {id}" : "живой источник доступен при настроенном шлюзе"} loadLive={liveOn() && cmd._apiId ? () => liveJson("command-apis", "GET", `/${cmd._apiId}/openapi`, undefined, CommandError) : null} />}
               onSave={applyCmdCommand("save")}
               onPublish={applyCmdCommand("publish")}
               onRevise={applyCmdCommand("revise")}
@@ -313,7 +313,7 @@ export default function App({ initialTab = INITIAL_TAB }) {
             <CanvasActions
               bc={mv}
               docLabel="MV-документ"
-              extra={<ApiContractPanel openapi={materializedViewOpenApi(mvStateToDocument(mv))} docLabel="MV" fileName="materialized-views.openapi.json" liveBase={liveOn() ? liveBase("materialized-views") : ""} openapiPath={mv._apiId ? `/${mv._apiId}/openapi` : "/{id}/openapi"} liveHint={liveOn() ? "сначала сохраните документ — живая спека отдаётся по {id}" : "живой источник доступен при настроенном шлюзе"} loadLive={liveOn() && mv._apiId ? () => liveJson("materialized-views", "GET", `/${mv._apiId}/openapi`, undefined, CommandError) : null} />}
+              extra={<ApiContractPanel loadMv={liveOn() && designId ? () => loadMvByDesignLive(designId) : null} openapi={materializedViewOpenApi(mvStateToDocument(mv))} docLabel="MV" fileName="materialized-views.openapi.json" liveBase={liveOn() ? liveBase("materialized-views") : ""} openapiPath={mv._apiId ? `/${mv._apiId}/openapi` : "/{id}/openapi"} liveHint={liveOn() ? "сначала сохраните документ — живая спека отдаётся по {id}" : "живой источник доступен при настроенном шлюзе"} loadLive={liveOn() && mv._apiId ? () => liveJson("materialized-views", "GET", `/${mv._apiId}/openapi`, undefined, CommandError) : null} />}
               onSave={applyMvCommand("save")}
               onPublish={applyMvCommand("publish")}
               onRevise={applyMvCommand("revise")}
@@ -329,7 +329,7 @@ export default function App({ initialTab = INITIAL_TAB }) {
             <CanvasActions
               bc={query}
               docLabel="Query API"
-              extra={<ApiContractPanel openapi={queryApiOpenApi(queryStateToDocument(query))} docLabel="Query API" fileName="query-api.openapi.json" liveBase={liveOn() ? liveBase("query-apis") : ""} openapiPath={query._apiId ? `/${query._apiId}/openapi` : "/{id}/openapi"} liveHint={liveOn() ? "сначала сохраните документ — живая спека отдаётся по {id}" : "живой источник доступен при настроенном шлюзе"} loadLive={liveOn() && query._apiId ? () => liveJson("query-apis", "GET", `/${query._apiId}/openapi`, undefined, CommandError) : null} />}
+              extra={<ApiContractPanel loadMv={liveOn() && designId ? () => loadMvByDesignLive(designId) : null} openapi={queryApiOpenApi(queryStateToDocument(query))} docLabel="Query API" fileName="query-api.openapi.json" liveBase={liveOn() ? liveBase("query-apis") : ""} openapiPath={query._apiId ? `/${query._apiId}/openapi` : "/{id}/openapi"} liveHint={liveOn() ? "сначала сохраните документ — живая спека отдаётся по {id}" : "живой источник доступен при настроенном шлюзе"} loadLive={liveOn() && query._apiId ? () => liveJson("query-apis", "GET", `/${query._apiId}/openapi`, undefined, CommandError) : null} />}
               onSave={applyQueryCommand("save")}
               onPublish={applyQueryCommand("publish")}
               onRevise={applyQueryCommand("revise")}
