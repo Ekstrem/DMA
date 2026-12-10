@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: "node",
-    // .jsx — render-тесты каркаса (skeleton-restore): рендер компонентов в строку, не grep по исходникам
+    // .jsx — render-тесты каркаса и форм (skeleton-restore, agg-from-snapshot, FE-015): рендер в строку, не grep
     include: ["src/__tests__/**/*.test.{js,mjs,jsx}"],
   },
 });
