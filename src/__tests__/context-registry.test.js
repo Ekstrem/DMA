@@ -54,14 +54,18 @@ function makeState() {
     designId: null,
     tab: INITIAL_TAB,
     bc: null,
+    aggV: null,
+    cmdV: null,
+    mvV: null,
+    queryV: null,
     loaded,
     setDesignId(v) { this.designId = v; },
     setTab(v) { this.tab = v; },
     setBc(v) { this.bc = v; },
-    setAgg() { loaded.agg++; },
-    setCmd() { loaded.cmd++; },
-    setMv() { loaded.mv++; },
-    setQuery() { loaded.query++; },
+    setAgg(v) { loaded.agg++; this.aggV = v; },
+    setCmd(v) { loaded.cmd++; this.cmdV = v; },
+    setMv(v) { loaded.mv++; this.mvV = v; },
+    setQuery(v) { loaded.query++; this.queryV = v; },
     showToast(m) { loaded.toasts.push(m); },
   };
   return s;
@@ -93,7 +97,13 @@ describe("вкладка 0 — базовый поток (демо-режим)",
     expect(s.tab).toBe("bc");
     expect(startCalls()).toBe(before);
     expect(s.bc.name).toBe("Партнёры (Partners)");
-    expect(s.loaded.agg).toBe(0); // реальный документ — демо других вкладок не подставляется
+    // Демо других вкладок НЕ подставляется. С 2026-12-10 (возврат к каркасу) вкладки 2–5 сбрасываются
+    // в форму ВЫБРАННОГО контекста: пустой агрегат и пустые Command/Query/MV с его contextName.
+    expect(s.aggV.name).toBe("");
+    for (const k of ["cmdV", "mvV", "queryV"]) {
+      expect(s[k].contextName, `${k}.contextName`).toBe("Партнёры (Partners)");
+    }
+    expect(s.aggV.valueObjects.every((v) => v.name === "")).toBe(true); // не demoAgg()
   });
 
   it("Выбрать Chat загружает демо-документ и все 5 канвасов", async () => {
