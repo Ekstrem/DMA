@@ -20,6 +20,7 @@
  */
 
 import { createCommandEngine, createMockStore, runCommand, CommandError, describeCommandError } from "./command-engine.js";
+import { liveOn, liveJson as liveJsonShared } from "./live-transport";
 
 export { CommandError, describeCommandError };
 
@@ -242,7 +243,58 @@ export function queryApiMarkdown(d) {
 
 /* ── Authoring-команды ─────────────────────────────────────────── */
 
+
+/* -- Live transport Query API (FE-004 stage 2) ----------------------
+ * Written against the DTO (query-api-api/src/http.rs), not the current Gravitee spec:
+ * the spec is stale until @DO re-imports after the 4th mrd:-SHA. Identity: designId + apiVersion; id: queryApiId.
+ * Acceptance "spec == runtime" for FE-004 happens only after that re-import (@AR 67715731).
+ */
+const QUERY_ARTIFACT = "query-apis";
+const liveJson = (method, path, body) => liveJsonShared(QUERY_ARTIFACT, method, path, body, CommandError);
+
+function fromLiveQuery(r, q, designId) {
+  const response = { version: r?.version, status: r?.status, result: r?.result ?? "Success", reasons: r?.reasons ?? [] };
+  const next = {
+    ...q,
+    _apiId: r?.queryApiId ?? q._apiId,
+    _designId: r?.designId ?? designId ?? q._designId,
+    _apiVersion: r?.version ?? q._apiVersion,
+    _apiVersionKey: r?.apiVersion ?? q._apiVersionKey,
+    _apiStatus: r?.status ?? q._apiStatus,
+    _apiResult: response.result,
+    _apiReasons: response.reasons,
+  };
+  return { response, next };
+}
+
+async function liveQueryCommand(kind, q, { designId, reason }) {
+  const doc = queryStateToDocument(q);
+  const id = q._apiId;
+  const expectedVersion = q._apiVersion;
+  if (kind === "start") {
+    if (!designId) throw new CommandError(0, "Нет designId — выберите контекст во вкладке 0");
+    const r = await liveJson("POST", "", { designId, ...doc });
+    return fromLiveQuery(r, q, designId);
+  }
+  if (!id) throw new CommandError(0, "Документ ещё не создан: сначала Start");
+  if (kind === "save") {
+    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion, ...doc });
+    return fromLiveQuery(r, q);
+  }
+  const body = kind === "deprecate" ? { expectedVersion, reason } : { expectedVersion };
+  const r = await liveJson("POST", `/${encodeURIComponent(id)}/${kind}`, body);
+  return fromLiveQuery(r, q);
+}
+
+/** Live read: Query API documents of the design (0..N). */
+export async function loadQueryByDesignLive(designId) {
+  if (!liveOn()) return null;
+  const arr = await liveJson("GET", `/by-design/${encodeURIComponent(designId)}`);
+  return Array.isArray(arr) ? arr : [];
+}
+
 export async function executeQueryCommand(kind, q, { designId, writeEnabled = true, reason = "" } = {}) {
+  if (liveOn()) return liveQueryCommand(kind, q, { designId, reason });
   const { engine } = ensure();
   const doc = queryStateToDocument(q);
   if (kind === "start" && !designId) throw new CommandError(0, "Нет designId — выберите контекст во вкладке 0");
