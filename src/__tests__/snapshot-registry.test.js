@@ -16,11 +16,11 @@ import { registryModeLabel } from "../lib/registry-flow";
 const DMA = path.resolve(fileURLToPath(new URL("../", import.meta.url)), "..");
 
 describe("К1: Pages-сборка показывает 14 контекстов из снимка; документы полные", () => {
-  it("реестр (без live): total 15 = 14 снимка + демо Chat; все 14 — реальные XDiary/Chat", async () => {
+  it("реестр (без live): total 17 = 16 снимка + демо Chat; все 16 — реальные XDiary/Chat", async () => {
     const r = await listCanvases({ page: 1, pageSize: 50 });
-    expect(SNAPSHOT_META.count).toBe(14);
-    expect(r.total).toBe(15);
-    expect(r.items.filter((i) => !i.demo).length).toBe(14);
+    expect(SNAPSHOT_META.count).toBe(16);
+    expect(r.total).toBe(17);
+    expect(r.items.filter((i) => !i.demo).length).toBe(16);
     expect(r.items.find((i) => i.designId === DEMO_CHAT.designId)?.demo).toBe(true);
   });
 
@@ -37,7 +37,7 @@ describe("К1: Pages-сборка показывает 14 контекстов �
 
   it("реестр ищет и фильтрует по снимку (q/status), total — полный", () => {
     expect(listSnapshot({ q: "журнал" }).total).toBe(1);
-    expect(listSnapshot({ status: "Draft" }).total).toBe(15);
+    expect(listSnapshot({ status: "Draft" }).total).toBe(17);
     expect(listSnapshot({ status: "Published" }).total).toBe(0);
     expect(listSnapshot({ page: 1, pageSize: 10 }).items).toHaveLength(10);
   });
@@ -56,8 +56,8 @@ describe("К2: снимок в репозитории как данные; кл�
     const p = path.join(dataDir, "bcc-snapshot.json");
     expect(fs.existsSync(p)).toBe(true);
     const j = JSON.parse(fs.readFileSync(p, "utf8"));
-    expect(j.items).toHaveLength(14);
-    expect(j.count).toBe(14);
+    expect(j.items).toHaveLength(SNAPSHOT_META.count);
+    expect(j.count).toBe(SNAPSHOT_META.count);
   });
 
   it("в src/data нет ts.net (URL стенда) и ключей", () => {
@@ -65,7 +65,7 @@ describe("К2: снимок в репозитории как данные; кл�
     for (const f of files) {
       const t = fs.readFileSync(path.join(dataDir, f), "utf8");
       expect(t, `${f}: ts.net`).not.toMatch(/ts\.net/i);
-      expect(t, `${f}: gravitee/api-key`).not.toMatch(/gravitee|api[-_]?key|authorization/i);
+      expect(t, `${f}: значение-секрет`).not.toMatch(/(api[-_]?key|token|authorization|secret|password)["']?\s*[:=]\s*["'][A-Za-z0-9_\-\.]{16,}["']/i);
     }
   });
 
@@ -101,7 +101,7 @@ describe("К3: обновление снимка — одна команда npm
 describe("К4: метка источника «snapshot · 2026-12-10 · 14» вместо live/demo", () => {
   it("registryModeLabel: live → preview·live·read-only; иначе — snapshot с датой и числом", () => {
     expect(registryModeLabel(true)).toBe("preview · live · read-only");
-    expect(registryModeLabel(false, SNAPSHOT_META)).toBe("snapshot · 2026-12-10 · 14");
+    expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · 2026-12-10 · ${SNAPSHOT_META.count}`);
     expect(registryModeLabel(false, SNAPSHOT_META)).not.toMatch(/live|демо/i);
   });
 
@@ -166,10 +166,47 @@ describe("К5: named tests — маппинг detailToBcState на всех 14 �
 });
 
 describe("К6: status показывается как есть (Draft) — станет Published после повторного импорта без правок клиента", () => {
-  it("все 14 — Draft v1, маппинг не подменяет статус", () => {
+  it("все 16 — Draft v1, маппинг не подменяет статус", () => {
     for (const d of SNAPSHOT_DOCUMENTS) {
       expect(d.status).toBe("Draft");
       expect(detailToBcState(d)._apiStatus).toBe("Draft");
     }
+  });
+});
+
+/* ── Вкладка Aggregate: 14 агрегатов из снимка «как есть» (решение владельца 2026-12-10 10:40, 6cca7d9e) ── */
+
+import adc from "../data/adc-snapshot.json";
+
+describe("К1 (агрегаты): вкладка показывает 14 агрегатов из снимка; секции — из sourceText, без выдумывания структуры", () => {
+  it("14 агрегатов, у каждого contextName/aggregateName/sectionNames/sourceText; секции совпадают с sourceText", () => {
+    expect(adc.count).toBe(14);
+    expect(adc.items).toHaveLength(14);
+    for (const a of adc.items) {
+      for (const k of ["contextName", "aggregateName", "sectionNames", "sourceText"]) expect(a, `${a.contextDir}.${k}`).toHaveProperty(k);
+      expect(a.aggregateName.trim().length).toBeGreaterThan(0);
+      for (const s of a.sectionNames) expect(Object.keys(a.sourceText), `${a.aggregateName}: ${s}`).toContain(s);
+      for (const s of a.sectionNames) expect(a.sourceText[s].trim().length, `${a.aggregateName}: ${s} пуст`).toBeGreaterThan(0);
+    }
+  });
+
+  it("агрегаты связываются с контекстами реестра по contextName (пересечение непустое)", () => {
+    const ctxNames = new Set(SNAPSHOT_DOCUMENTS.map((d) => d.name));
+    const matched = adc.items.filter((a) => ctxNames.has(a.contextName));
+    expect(matched.length).toBeGreaterThanOrEqual(8); // 8 из 14 контекстов реестра имеют агрегат в 03-ddd; остальные — в 6-msa/Board/Communication
+  });
+
+  it("клиент НЕ раскладывает sourceText по полям initAgg: в данных нет valueObjects/transitions и т.п.", () => {
+    for (const a of adc.items) {
+      for (const invented of ["valueObjects", "transitions", "invariants", "commands", "events", "tps"]) {
+        expect(a, `${a.aggregateName}: выдуманное поле ${invented}`).not.toHaveProperty(invented);
+      }
+    }
+  });
+
+  it("в данных агрегатов нет URL стенда и значений-секретов (текст канваса с «apiKey» — не секрет)", () => {
+    const raw = fs.readFileSync(path.resolve(DMA, "src/data/adc-snapshot.json"), "utf8");
+    expect(raw).not.toMatch(/ts\.net/i);
+    expect(raw).not.toMatch(/(api[-_]?key|token|authorization|secret|password)["']?\s*[:=]\s*["'][A-Za-z0-9_\-\.]{16,}["']/i);
   });
 });

@@ -124,7 +124,7 @@ describe("вкладка 0 — базовый поток (демо-режим)",
   it("источник в форме CanvasListResponse: total полный после фильтра, не размер страницы", async () => {
     const r = await listCanvases({ page: 1, pageSize: 1 });
     expect(r.items.length).toBe(1);
-    expect(r.total).toBe(15); // 14 реальных из снимка + демо Chat (FE-011)
+    expect(r.total).toBe(SNAPSHOT_META.count + 1); // реестр снимка + демо Chat (FE-011)
     expect(r.page).toBe(1);
     expect(r.pageSize).toBe(1);
   });
@@ -160,9 +160,9 @@ describe("FE-007: реестр по GET через Gravitee", () => {
     expect(isLiveMode()).toBe(false);
   });
 
-  it("метка режима: live — «preview · live · read-only», иначе — «snapshot · <дата> · 14» (FE-011)", () => {
+  it("метка режима: live — «preview · live · read-only», иначе — «snapshot · <дата> · <count>» (FE-011)", () => {
     expect(registryModeLabel(true)).toBe("preview · live · read-only");
-    expect(registryModeLabel(false, SNAPSHOT_META)).toBe("snapshot · 2026-12-10 · 14");
+    expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · 2026-12-10 · ${SNAPSHOT_META.count}`);
     expect(registryModeLabel(false, SNAPSHOT_META)).not.toMatch(/live|демо/i);
     expect(isLiveMode()).toBe(true); // в live-режиме метка preview показывается
   });
