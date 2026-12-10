@@ -15,7 +15,7 @@ import { registryModeLabel } from "../lib/registry-flow";
 
 const DMA = path.resolve(fileURLToPath(new URL("../", import.meta.url)), "..");
 
-describe("К1: Pages-сборка показывает 14 контекстов из снимка; документы полные", () => {
+describe("К1: Pages-сборка показывает все контексты снимка (16); документы полные", () => {
   it("реестр (без live): total 17 = 16 снимка + демо Chat; все 16 — реальные XDiary/Chat", async () => {
     const r = await listCanvases({ page: 1, pageSize: 50 });
     expect(SNAPSHOT_META.count).toBe(16);
@@ -127,7 +127,7 @@ describe("К3: обновление снимка — одна команда npm
   });
 });
 
-describe("К4: метка источника «snapshot · 2026-12-10 · 14» вместо live/demo", () => {
+describe("К4: метка источника «snapshot · <дата> · <count>» вместо live/demo", () => {
   it("registryModeLabel: live → preview·live·read-only; иначе — snapshot с датой и числом", () => {
     expect(registryModeLabel(true)).toBe("preview · live · read-only");
     expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · 2026-12-10 · ${SNAPSHOT_META.count}`);
@@ -139,7 +139,7 @@ describe("К4: метка источника «snapshot · 2026-12-10 · 14» в
   });
 });
 
-describe("К5: named tests — маппинг detailToBcState на всех 14 без потерь, пустых строк 0", () => {
+describe("К5: named tests — маппинг detailToBcState на всех документах снимка без потерь, пустых строк 0", () => {
   it("маппинг всех 14: имя/status/version/enum обратные, счётчики совпадают, пустых строк 0", () => {
     for (const d of SNAPSHOT_DOCUMENTS) {
       const bc = detailToBcState(d);
