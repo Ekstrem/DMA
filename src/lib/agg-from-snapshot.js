@@ -145,6 +145,11 @@ function valueObjectsOf(aggregate) {
     return [...byName.entries()].map(([nm, props], i) => ({
       _id: `vo-${i}`,
       name: nm,
+      // атрибуты структурно (карточки + модальное окно), текст props — производный для sourceProps
+      attributes: props.map((p, k) => {
+        const [n, tp] = String(p).split(/:\s*/, 2);
+        return { _id: `vo-${i}a-${k}`, name: String(n).trim(), type: String(tp ?? "").trim() };
+      }),
       props: props.join(", "),
       // «корень» помечается в документе как (AR) — не выдумываем: метка переносится как есть
       isRoot: /\(ar\)|aggregate root|корень/i.test(nm) ? "Да" : "Нет",

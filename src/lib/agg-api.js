@@ -19,6 +19,7 @@
 
 import { createCommandEngine, createMockStore, runCommand, CommandError, describeCommandError } from "./command-engine.js";
 import { liveOn, liveJson as liveJsonShared } from "./live-transport";
+import { attributesToText, parseAttributes } from "./value-objects.js";
 
 export { CommandError, describeCommandError };
 
@@ -65,7 +66,10 @@ export function aggStateToDocument(agg) {
     valueObjects: (agg.valueObjects || []).filter((v) => !isBlankRow(v)).map((v) => ({
       name: v.name,
       isRoot: v.isRoot === BOOL_YES,
-      ...(v.props?.trim() ? { sourceProps: v.props } : {}),
+      // sourceProps — ТЕКСТ (канон @AR e470a14a: attributes[] не заполняем). Если форма держит атрибуты
+      // структурно (группировка + модальное окно, пожелание владельца), текст собирается из них детерминированно.
+      ...(v.attributes?.length ? attributesToText(v.attributes) ? { sourceProps: attributesToText(v.attributes) } : {}
+        : v.props?.trim() ? { sourceProps: v.props } : {}),
     })),
     transitions: (agg.transitions || []).filter((t) => !isBlankRow(t)).map((t) => ({ from: t.from, command: t.command, to: t.to })),
     invariants: (agg.invariants || []).filter((i) => !isBlankRow(i)).map((i) => ({ text: i.text })),
@@ -99,12 +103,11 @@ export function detailToAggState(d) {
     createdWhen: d.createdWhen ?? "",
     endsWhen: d.endsWhen ?? "",
     description: d.description ?? "",
-    valueObjects: (d.valueObjects ?? []).map((v) => ({
-      _id: uid(),
-      name: v.name ?? "",
-      props: v.sourceProps ?? (Array.isArray(v.attributes) && v.attributes.length ? list(v.attributes.map((a) => a.name ?? a)) : ""),
-      isRoot: boolToYesNo(v.isRoot),
-    })),
+    valueObjects: (d.valueObjects ?? []).map((v) => {
+      const props = v.sourceProps ?? (Array.isArray(v.attributes) && v.attributes.length ? list(v.attributes.map((a) => a.name ?? a)) : "");
+      // структурированные атрибуты для сгруппированного вида (типы берутся из своего же текста sourceProps)
+      return { _id: uid(), name: v.name ?? "", props, attributes: parseAttributes(props), isRoot: boolToYesNo(v.isRoot) };
+    }),
     transitions: (d.transitions ?? []).map((t) => ({ _id: uid(), from: t.from ?? "", command: t.command ?? "", to: t.to ?? "" })),
     invariants: (d.invariants ?? []).map((i) => ({ _id: uid(), text: i.text ?? "" })),
     policies: (d.policies ?? []).map((p) => ({ _id: uid(), text: p.sourceText ?? [p.condition, p.action].filter(Boolean).join(" → ") })),
