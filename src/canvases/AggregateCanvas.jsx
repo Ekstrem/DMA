@@ -1,4 +1,5 @@
 import { Section, Input, TextArea, DynTable, DynList } from "../components";
+import ValueObjectsSection from "./ValueObjectsSection";
 
 export default function AggregateCanvas({ data, setData }) {
   const set = (key) => (val) => setData({ ...data, [key]: val });
@@ -29,22 +30,8 @@ export default function AggregateCanvas({ data, setData }) {
           rows={2}
         />
         <div className="mt-2">
-          <DynTable
-            columns={[
-              { key: "name", label: "VO Name", placeholder: "Имя" },
-              { key: "props", label: "Свойства", placeholder: "prop1, prop2" },
-              {
-                key: "isRoot",
-                label: "Root?",
-                type: "select",
-                options: ["Да", "Нет"],
-                width: "60px",
-              },
-            ]}
-            rows={data.valueObjects}
-            setRows={set("valueObjects")}
-            addLabel="+ Value Object"
-          />
+          {/* Пожелание владельца 2026-12-10: объекты-значения сгруппированы по объекту, добавление/правка — в модальном окне */}
+          <ValueObjectsSection rows={data.valueObjects} setRows={set("valueObjects")} />
         </div>
       </Section>
 
