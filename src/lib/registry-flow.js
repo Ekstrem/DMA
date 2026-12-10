@@ -15,6 +15,7 @@ import { initBC, initAgg, initCmd, initMV, initQuery } from "./schema";
 import { demoAgg, demoCmd, demoMv, demoQuery } from "./demo-data";
 import { isLiveMode, getCanvas, detailToBcState, mockDocument } from "./registry-api";
 import { loadAggregateByDesignLive, detailToAggState } from "./agg-api";
+import { loadMvByDesignLive, detailToMvState } from "./mv-api";
 
 /** Пустая форма ADC с createdWhen (обязателен в DTO): значение задаётся при создании формы, не при отправке. */
 const emptyAgg = () => ({ ...initAgg(), createdWhen: new Date().toISOString() });
@@ -86,9 +87,16 @@ export function createRegistryController(app) {
         if (isLiveMode()) {
           try {
             const list = await loadAggregateByDesignLive(item.designId);
-            app.setAgg(list && list.length ? detailToAggState(list[0]) : initAgg());
+            app.setAgg(list && list.length ? detailToAggState(list[0]) : emptyAgg());
           } catch {
             app.setAgg(emptyAgg());
+          }
+          // FE-005 etap 2: MV-documents of the design (0..N) -> tab 5 opens the first projection
+          try {
+            const mvs = await loadMvByDesignLive(item.designId);
+            app.setMv(mvs && mvs.length ? detailToMvState(mvs[0]) : initMV());
+          } catch {
+            app.setMv(initMV());
           }
         }
       } catch (e) {

@@ -23,6 +23,7 @@
  */
 
 import { createCommandEngine, createMockStore, runCommand, CommandError, describeCommandError, fingerprint } from "./command-engine.js";
+import { liveOn, liveJson as liveJsonShared } from "./live-transport";
 
 export { CommandError, describeCommandError };
 
@@ -438,7 +439,73 @@ export function materializedViewMarkdown(d) {
  * Команда над состоянием формы. Документ один на дизайн (identity designId).
  * Повторный Save → /draft того же materializedViewId; новая View добавляется в документах через Save.
  */
+
+/* -- Live transport MV (FE-005 stage 2) --------------------------------
+ * MV-specific: the SERVER derives viewKey from tableName (VIEW_KEY_MODE = "serverGenerated"),
+ * so after Start/Save the document is re-read via GET /{id}: keys come from the response,
+ * never computed by the client.
+ */
+const MV_ARTIFACT = "materialized-views";
+const liveJson = (method, path, body) => liveJsonShared(MV_ARTIFACT, method, path, body, CommandError);
+
+/** Keep local (non-server) marks of the form when re-reading the document. */
+function pickLocal(mv) {
+  const out = {};
+  for (const k of Object.keys(mv || {})) {
+    if (k.startsWith("_") && !["_apiId", "_apiVersion", "_apiStatus", "_apiResult", "_apiReasons"].includes(k)) out[k] = mv[k];
+  }
+  return out;
+}
+
+async function afterLiveMv(r, mv) {
+  const id = r?.materializedViewId ?? r?.id ?? mv._apiId;
+  let fresh = null;
+  if (id) {
+    try {
+      fresh = await liveJson("GET", `/${encodeURIComponent(id)}`);
+    } catch {
+      fresh = null; // the document was created; re-read is best-effort
+    }
+  }
+  const src = fresh ?? {};
+  const response = { version: r?.version ?? src.version, status: r?.status ?? src.status, result: r?.result ?? "Success", reasons: r?.reasons ?? [] };
+  const next = fresh
+    ? { ...detailToMvState(fresh), ...pickLocal(mv) }
+    : { ...mv, _apiId: id, _apiVersion: response.version, _apiStatus: response.status, _apiResult: response.result, _apiReasons: response.reasons };
+  return { response, next };
+}
+
+async function liveMvCommand(kind, mv, { designId, reason }) {
+  const doc = mvStateToDocument(mv);
+  const id = mv._apiId;
+  const expectedVersion = mv._apiVersion;
+  if (kind === "start") {
+    if (!designId) throw new CommandError(0, "No designId: select a context on tab 0");
+    const r = await liveJson("POST", "", { designId, ...doc });
+    const out = await afterLiveMv(r, mv);
+    out.next._designId = r?.designId ?? designId;
+    return out;
+  }
+  if (!id) throw new CommandError(0, "Document is not created yet: Start first");
+  if (kind === "save") {
+    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion, ...doc });
+    return afterLiveMv(r, mv);
+  }
+  const body = kind === "deprecate" ? { expectedVersion, reason } : { expectedVersion };
+  const r = await liveJson("POST", `/${encodeURIComponent(id)}/${kind}`, body);
+  return afterLiveMv(r, mv);
+}
+
+/** Live read: MV documents of the design (0..N) — to load the selected context on tab 5. */
+export async function loadMvByDesignLive(designId) {
+  if (!liveOn()) return null;
+  const arr = await liveJson("GET", `/by-design/${encodeURIComponent(designId)}`);
+  // Contract 4-query-api: by-design returns an ARRAY (0..N). Non-array is an anomaly — do not substitute a foreign doc.
+  return Array.isArray(arr) ? arr : [];
+}
+
 export async function executeMvCommand(kind, mv, { designId, writeEnabled = true, reason = "" } = {}) {
+  if (liveOn()) return liveMvCommand(kind, mv, { designId, reason });
   const { engine, store } = ensure();
   const doc = mvStateToDocument(mv);
   if (kind === "start" && !designId) throw new CommandError(0, "Нет designId — выберите контекст во вкладке 0");

@@ -18,7 +18,7 @@
  */
 
 import { createCommandEngine, createMockStore, runCommand, CommandError, describeCommandError } from "./command-engine.js";
-import { getSettings } from "./registry-api";
+import { liveOn, liveJson as liveJsonShared } from "./live-transport";
 
 export { CommandError, describeCommandError };
 
@@ -240,39 +240,8 @@ export function aggregateDesignMarkdown(d) {
  * Base URL и ключе.
  */
 
-function liveBase() {
-  const { baseUrl } = getSettings();
-  const host = String(baseUrl || "").replace(/\/api\/v1\/[^/]+\/?$/, "");
-  return host ? `${host}/api/v1/aggregate-designs` : "";
-}
-
-function liveOn() {
-  const s = getSettings();
-  return Boolean(s.baseUrl && s.apiKey);
-}
-
-async function liveJson(method, path, body) {
-  const { apiKey } = getSettings();
-  let res;
-  try {
-    res = await fetch(liveBase() + path, {
-      method,
-      headers: { "Content-Type": "application/json", Accept: "application/json", "X-Gravitee-Api-Key": apiKey },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch (e) {
-    throw new CommandError(0, `Шлюз недоступен: ${e.message}`);
-  }
-  const text = await res.text();
-  let json = null;
-  try { json = text ? JSON.parse(text) : null; } catch { /* не JSON */ }
-  if (!res.ok) {
-    const reasons = json?.reasons ?? json?.errors ?? [];
-    const base = json?.title || json?.detail || json?.message || `HTTP ${res.status}`;
-    throw new CommandError(res.status, reasons.length ? `${base}: ${reasons.join("; ")}` : base);
-  }
-  return json;
-}
+const ARTIFACT = "aggregate-designs";
+const liveJson = (method, path, body) => liveJsonShared(ARTIFACT, method, path, body, CommandError);
 
 /** Ответ CommandResponse → форма движка (version/status/result/reasons) + состояние формы. */
 function fromLiveResponse(r, agg, { designId, key }) {

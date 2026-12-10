@@ -232,15 +232,18 @@ describe("FE-007: документ по GET /{id} и маппинг CanvasDetail
     expect(ok).toBe(true);
     // FE-002 этап 2: в live после GET {base}/{id} подтягивается ADC-документ дизайна (GET by-design) — два вызова.
     // Мок отвечает на оба одним DETAIL (не массив) → ADC-ветка безопасно падает в initAgg, BCC остаётся корректным.
-    expect(calls.length).toBe(2);
+    // FE-002 + FE-005: после GET {base}/{id} подтягиваются ADC и MV документы дизайна — три вызова.
+    expect(calls.length).toBe(3);
     expect(calls[0].url).toBe(`${BASE}/${DETAIL.id}`);
     expect(calls[0].opts.method).toBe("GET");
     expect(calls[1].url).toContain("/aggregate-designs/by-design/");
+    expect(calls[2].url).toContain("/materialized-views/by-design/");
     expect(s.tab).toBe("bc");
     expect(startCalls()).toBe(before); // Выбрать не вызывает Start
     // демо других вкладок НЕ подставляется: ADC этого дизайна пуст (by-design → не массив) → один сброс в initAgg.
     // Именно сброс, а не подстановка демо-документа: makeState считает вызовы setAgg, содержимое не хранит.
     expect(s.loaded.agg).toBe(1);
+    expect(s.loaded.mv).toBe(1);
     // roundtrip полей
     expect(s.bc.name).toBe("Billing");
     expect(s.bc.inbound[0]).toMatchObject({ who: "UI", what: "IssueInvoice", format: "HTTP POST" });
