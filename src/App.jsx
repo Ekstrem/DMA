@@ -9,7 +9,7 @@ import {
 import ContextRegistry from "./canvases/ContextRegistry";
 import AggregateSnapshot from "./canvases/AggregateSnapshot";
 import CanvasActions from "./components/CanvasActions";
-import { isLiveMode } from "./lib/registry-api";
+import { isLiveMode, probeWriteSupport } from "./lib/registry-api";
 import { DEMO_CHAT, SNAPSHOT_DOCUMENTS } from "./lib/snapshot-api";
 import adcSnapshot from "./data/adc-snapshot.json";
 const ADC_SNAPSHOT = adcSnapshot;
@@ -68,6 +68,8 @@ export default function App() {
      иначе — агрегаты из снимка «как есть». Выбранный реальный контекст фильтрует список по contextName,
      иначе показываются все 14. Форму не выдумываем: canonical структуру подтверждает человек (6cca7d9e). */
   const aggDemoMode = designId === DEMO_CHAT.designId;
+  // В live-режиме для выбранного контекста Aggregate редактируем (форма + панель), иначе — снимок.
+  const aggEditable = aggDemoMode || Boolean(agg._apiId) || (isLiveMode() && Boolean(designId));
   const aggregatesForCurrentContext = useMemo(() => {
     const all = ADC_SNAPSHOT.items;
     const ctxName = bc?._designId && designId ? SNAPSHOT_DOCUMENTS.find((d) => d.designId === designId)?.name : null;
@@ -112,7 +114,16 @@ export default function App() {
 
   /* Команды авторинга (общий движок): BCC — commands-api, MV — mv-api (FE-010: publishBlockers).
      Write заблокирован, пока включён read-only preview (FE-007: на шлюзе только GET). */
-  const writeEnabled = !isLiveMode();
+  // Write разрешён, если шлюз принимает POST (probe) — догадка «live = read-only» устарела после DO-002.
+  // Не-live (демо/снимок) — писать в локальный мок можно всегда.
+  const [writeSupport, setWriteSupport] = useState(isLiveMode() ? null : true);
+  useEffect(() => {
+    let alive = true;
+    if (!isLiveMode()) { setWriteSupport(true); return undefined; }
+    probeWriteSupport().then((ok) => { if (alive) setWriteSupport(ok); });
+    return () => { alive = false; };
+  }, []);
+  const writeEnabled = writeSupport === true;
   const applyDocCommand = (doc, setDoc, executor, noun) => (kind, extra = {}) => async () => {
     const { next, response } = await executor(kind, doc, { designId, writeEnabled, ...extra });
     setDoc(next);
@@ -237,7 +248,7 @@ export default function App() {
             <BoundedContextCanvas data={bc} setData={setBc} />
           </>
         )}
-        {tab === "agg" && (aggDemoMode ? (
+        {tab === "agg" && (aggEditable ? (
           <>
             <CanvasActions
               bc={agg}

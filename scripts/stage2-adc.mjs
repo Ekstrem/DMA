@@ -46,12 +46,27 @@ const createdWhen = new Date().toISOString();
 const designId = crypto.randomUUID();
 const aggregateKey = `FE-002-probe-${designId.slice(0, 8)}`;
 
-/** Только поля DTO DocumentContent (name и createdWhen обязательны, остальные — с default). */
+/**
+ * Поля DTO DocumentContent. name/createdWhen обязательны; коллекции с #[serde(default)] — необязательны.
+ * commands/events/states/transitions заполняем, чтобы Publish мог пройти валидацию полноты:
+ * Publish требует «at least one Handled Command» и «at least one Created Event or noEventsReason»
+ * (Draft этого не требует — неполнота допустима только в черновике).
+ * Обязательные поля внутри элементов: command — name+description; event — name+when;
+ * state — name+isInitial+isTerminal; transition — from+command+to.
+ */
 function content(over = {}) {
   return {
     name: "FE-002 stage2 probe",
     createdWhen,
     description: "Проверка этапа 2 FE-002: живой roundtrip ADC через Gravitee",
+    commands: [{ name: "CreateProbe", description: "Создать пробный агрегат", initialState: "Draft" }],
+    events: [{ name: "ProbeCreated", when: "CreateProbe" }],
+    states: [
+      { name: "Draft", isInitial: true, isTerminal: false },
+      { name: "Done", isInitial: false, isTerminal: true },
+    ],
+    valueObjects: [{ name: "Probe", isRoot: true }],
+    transitions: [{ from: "Draft", command: "CreateProbe", to: "Done" }],
     sourceFields: { "probe.stage": "2", "probe.service": "aggregate-designs" },
     ...over,
   };
