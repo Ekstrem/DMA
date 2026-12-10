@@ -74,7 +74,7 @@ for (const spec of SNAPSHOTS) {
   // Ключ ищем как ЗНАЧЕНИЕ (длинная случайная строка после apiKey/token/authorization), а не упоминание слова:
   // в канвасах домена «apiKey» — имя поля Garmin Gateway (текст, не секрет). Проверяем по исходному объекту,
   // а не по JSON-строке: в stringify кавычки экранированы (\"), и regex по строке пропускает секреты.
-  const SECRET_RE = /(api[-_]?key|token|authorization|secret|password)["']?\s*[:=]\s*["']([A-Za-z0-9_\-\.]{16,})["']/gi;
+  const SECRET_RE = /(api[-_]?key|token|authorization|secret|password)["']?\s*[:=]\s*["']?([A-Za-z0-9_.-]{16,})["']?/gi;
   const secretLike = [];
   (function walk(v) {
     if (typeof v === "string") {

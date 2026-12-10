@@ -65,7 +65,7 @@ describe("К2: снимок в репозитории как данные; кл�
     for (const f of files) {
       const t = fs.readFileSync(path.join(dataDir, f), "utf8");
       expect(t, `${f}: ts.net`).not.toMatch(/ts\.net/i);
-      expect(t, `${f}: значение-секрет`).not.toMatch(/(api[-_]?key|token|authorization|secret|password)["']?\s*[:=]\s*["'][A-Za-z0-9_\-\.]{16,}["']/i);
+      expect(t, `${f}: значение-секрет`).not.toMatch(/(api[-_]?key|token|authorization|secret|password)["']?\s*[:=]\s*["']?[A-Za-z0-9_.-]{16,}["']?/i);
     }
   });
 
@@ -95,6 +95,35 @@ describe("К3: обновление снимка — одна команда npm
     expect(src).toMatch(/FORBIDDEN_HOST/);
     expect(src).toMatch(/id !== d\.designId/);
     expect(src).toMatch(/duplicate designId/);
+  });
+
+  it("secret-guard: negative control — ловит значения-секреты (вкл. голый HTTP-заголовок), не срабатывает на текст канваса", () => {
+    // regex — тот же, что в scripts/snapshot.mjs (sync-тест ниже проверяет совпадение)
+    const RE = /(api[-_]?key|token|authorization|secret|password)["']?\s*[:=]\s*["']?([A-Za-z0-9_.-]{16,})["']?/gi;
+    const walk = (v, acc) => {
+      if (typeof v === "string") { const m = v.match(RE); if (m) acc.push(...m); }
+      else if (v && typeof v === "object") Object.values(v).forEach((x) => walk(x, acc));
+      return acc;
+    };
+    const secrets = [
+      'apiKey = "AKIAIOSFODNN7EXAMPLE1234567890"',
+      "api_key: 'sk-live-abcdefghijklmnop'",
+      'Authorization: "Bearer-ABCDEFGHIJKLMNOPQRSTUVWXYZ"',
+      'password: "correct-horse-battery"',
+      "X-Gravitee-Api-Key: abcdefghijklmnop1234", // голый заголовок — типичный формат утечки
+    ];
+    const canvasText = [
+      "вставляет **одно значение** — `apiKey`, полученное вне PWA",
+      "Credentials: apiKey (пользовательский секрет, обязательный)",
+      "tokenExpiry — метка времени",
+      "short: 'abc'",
+      "apiKey: 'tooshort'",
+    ];
+    expect(walk(secrets, []).length).toBe(5);
+    expect(walk(canvasText, []).length).toBe(0);
+    // regex в скрипке совпадает с проверенным здесь
+    const src = fs.readFileSync(path.resolve(DMA, "scripts/snapshot.mjs"), "utf8");
+    expect(src).toContain(RE.source);
   });
 });
 
@@ -207,6 +236,6 @@ describe("К1 (агрегаты): вкладка показывает 14 агр�
   it("в данных агрегатов нет URL стенда и значений-секретов (текст канваса с «apiKey» — не секрет)", () => {
     const raw = fs.readFileSync(path.resolve(DMA, "src/data/adc-snapshot.json"), "utf8");
     expect(raw).not.toMatch(/ts\.net/i);
-    expect(raw).not.toMatch(/(api[-_]?key|token|authorization|secret|password)["']?\s*[:=]\s*["'][A-Za-z0-9_\-\.]{16,}["']/i);
+    expect(raw).not.toMatch(/(api[-_]?key|token|authorization|secret|password)["']?\s*[:=]\s*["']?[A-Za-z0-9_.-]{16,}["']?/i);
   });
 });
