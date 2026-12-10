@@ -7,8 +7,9 @@ import { describeCommandError } from "../lib/commands-api";
  * Write недоступен, пока включён read-only preview (live-режим FE-007: на шлюзе только GET).
  * `publishBlockers` (FE-010, опц.): функция → string[] причин, почему Publish сейчас невозможен;
  * если непусто — кнопка Publish объясняет недостающее вместо отправки (сервер ответил бы 400).
- * `saveBlockers` (FE-015, опц.): то же для Save — сервис не создаёт документ с неполной структурой
- * (Query: пустая структура Response DTO → Start 400), поэтому гейт стоит ДО отправки, а не после.
+ * `saveBlockers` (FE-015, опц.): гейт ДО отправки для НЕВАЛИДНОЙ структуры (необъявленный DTO, поле из
+ * чужой MV, неверная пагинация, неизвестный endpoint) — сервис отвечает на такое `400` уже в Draft.
+ * ПУСТУЮ структуру Draft принимает (`Start 200`), её ловит `publishBlockers` перед Publish.
  */
 export default function CanvasActions({ bc, onSave, onPublish, onRevise, onDeprecate, showToast, publishBlockers = null, saveBlockers = null, docLabel = "Канвас" }) {
   const [busy, setBusy] = useState(null);
