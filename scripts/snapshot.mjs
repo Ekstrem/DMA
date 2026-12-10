@@ -58,6 +58,9 @@ for (const spec of SNAPSHOTS) {
       if (seen.has(d.designId)) errors.push(`items[${i}] (${d.name}): duplicate designId ${d.designId}`);
       seen.add(d.designId);
       if (d.sourceFields === null) errors.push(`items[${i}] (${d.name}): sourceFields null (контракт: null — нет)`);
+      // FE-013 (канон @AR 3da21864): project ∈ {XDiary, Chat, null}; subdomain — string|null, ≤120
+      if ("project" in d && d.project !== null && !["XDiary", "Chat"].includes(d.project)) errors.push(`items[${i}] (${d.name}): project='${d.project}' не из {XDiary, Chat, null}`);
+      if ("subdomain" in d && d.subdomain !== null && (typeof d.subdomain !== "string" || d.subdomain.length > 120)) errors.push(`items[${i}] (${d.name}): subdomain должен быть string|null, ≤120`);
     });
   } else {
     // «как есть» (6cca7d9e): секции в sourceText, каноническую структуру подтверждает человек — не выдумываем
