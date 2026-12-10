@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Section } from "../components";
 import { listCanvases, isLiveMode } from "../lib/registry-api";
 import { SNAPSHOT_META, SNAPSHOT_STALE } from "../lib/snapshot-api";
-import { registryModeLabel, groupByProject, classificationLabelOf, staleLabel, staleReason } from "../lib/registry-flow";
+import { registryModeLabel, groupByProject, classificationLabelOf, staleLabel, staleHint } from "../lib/registry-flow";
 import RegistrySettings from "./RegistrySettings";
 
 /**
@@ -110,7 +110,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
           {!live && staleLabel(SNAPSHOT_STALE) && (
             <span
               className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-xs font-medium"
-              title={`Снимок снят до последней миграции — статусы на этой странице НЕ актуальны. ${staleReason(SNAPSHOT_STALE)}${SNAPSHOT_STALE.since ? ` (пометка с ${SNAPSHOT_STALE.since})` : ""}`}
+              title={staleHint(SNAPSHOT_STALE)}
             >
               ⚠ {staleLabel(SNAPSHOT_STALE)}
             </span>

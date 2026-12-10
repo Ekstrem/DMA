@@ -219,8 +219,9 @@ export function staleLabel(stale) {
   return "снимок устарел · статусы не актуальны";
 }
 
-/** Полная причина устаревания (для подсказки/ title), обрезана до 300 символов. */
-export function staleReason(stale) {
+/** Подсказка к метке — фиксированный текст (@AR b92686c2): без служебной причины (прогоны/SHA/инструменты — не на Pages). */
+export function staleHint(stale) {
   if (!stale || typeof stale !== "object") return "";
-  return String(stale.reason ?? "").trim().slice(0, 300);
+  const since = String(stale.since ?? "").trim();
+  return `Снимок снят до последней миграции — статусы на этой странице НЕ актуальны; актуальные — в живом реестре.${since ? ` (пометка с ${since})` : ""}`;
 }

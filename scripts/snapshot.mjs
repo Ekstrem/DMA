@@ -86,12 +86,13 @@ for (const spec of SNAPSHOTS) {
   // Разбор идёт в самих данные отдельным полем с ОГРАНЧЕННОЙ формой (reason, since) — реестр
   // показывает метку «снимок устарел · <причина>», владелец не принимает старые статусы за актуальные.
   // Из items ничего не вычитываем; после пересъёма @DO (stale удалён) метка исчезает сама.
-  const staleNote = snap.stale && typeof snap.stale === "object"
-    ? { reason: String(snap.stale.reason ?? "").slice(0, 300), since: String(snap.stale.since ?? "").slice(0, 40) }
-    : null;
+  // Служебная причина (имена прогонов, SHA, инструменты, роли) — внутренняя кухня петли: на Pages не идёт.
+  // В данных только машиночитаемый флаг {stale:true, since}; полная причина — в console.warn (консоль разработчика).
+  const staleSrc = snap.stale && typeof snap.stale === "object" ? snap.stale : null;
+  const staleNote = staleSrc ? { stale: true, since: String(staleSrc.since ?? "").slice(0, 40) } : null;
   delete snap.stale;
   if (staleNote) {
-    console.warn(`snapshot[${spec.name}]: ВНИМАНИЕ — снимок устарел (${staleNote.reason || "причина не указана"}). Реестр покажет метку; переснимите (@DO, b7a77f67).`);
+    console.warn(`snapshot[${spec.name}]: ВНИМАНИЕ — снимок устарел (${String(staleSrc.reason ?? "причина не указана")}). Реестр покажет метку «снимок устарел»; причина в данные не переносится. Переснимите (@DO, b7a77f67).`);
   }
   const cleaned = JSON.stringify(snap);
   const leaks = FORBIDDEN_HOSTS.flatMap((re) => cleaned.match(re) || []);
