@@ -15,7 +15,7 @@ export const SNAPSHOT_META = { fetchedAt: snapshot.fetchedAt, count: snapshot.co
 export const SNAPSHOT_DOCUMENTS = snapshot.items;
 
 /** Демо-набор 5 вкладок (demo-data.js) — единственный контекст, у которого есть Aggregate/Command/Query/MV. */
-export const DEMO_CHAT = { id: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", designId: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", name: "Chat (демо 5 вкладок)", status: "Draft", version: 4, updatedAt: "2026-12-08T18:04:06Z", demo: true };
+export const DEMO_CHAT = { id: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", designId: "7a1c9d0e-3b2f-4c8a-9e11-2f6a8b4c1d20", name: "Chat (демо 5 вкладок)", status: "Draft", version: 4, updatedAt: "2026-12-08T18:04:06Z", project: null, subdomain: null, demo: true };
 export const isDemoItem = (item) => item?.demo === true || item?.designId === DEMO_CHAT.designId;
 
 export function isSnapshotMode() {
@@ -32,7 +32,13 @@ function isLive() {
 
 /** Карточка реестра из полного документа (CanvasListItem: только идентичность/отображение). */
 function toListItem(d) {
-  return { id: d.id, designId: d.designId, name: d.name, classification: d.classification, role: d.role, status: d.status, version: d.version, updatedAt: d.updatedAt };
+  // FE-013: project и subdomain — на карточку (группировка ПРОЕКТ → СУБДОМЕН); classification — метка
+  return {
+    id: d.id, designId: d.designId, name: d.name, classification: d.classification, role: d.role,
+    status: d.status, version: d.version, updatedAt: d.updatedAt,
+    project: d.project ?? null,
+    subdomain: d.subdomain ?? null,
+  };
 }
 
 /** Реестр: фильтры q/status/designId как в контракте; total — полный. Сортировка updatedAt DESC. */

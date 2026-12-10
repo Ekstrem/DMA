@@ -5,60 +5,100 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
  * по субдоменам). Оба поведения проверяются на реальных данных снимка и на моке шлюза.
  */
 
-import { groupBySubdomain, subdomainKeyOf, SUBDOMAIN_LABEL } from "../lib/registry-flow";
+
 import { probeWriteSupport, resetWriteSupportCache, isLiveMode, SETTINGS_KEYS } from "../lib/registry-api";
 import { SNAPSHOT_DOCUMENTS, DEMO_CHAT } from "../lib/snapshot-api";
 
-/* ── Группировка по субдоменам ─────────────────────────────────────────── */
+/* ── Группировка: ПРОЕКТ → СУБДОМЕН (FE-013, исправление FE-012 по решению владельца 14:40) ── */
 
-describe("Вкладка 0: группировка по субдоменам (пожелание владельца)", () => {
+import { listSnapshot } from "../lib/snapshot-api";
+import { groupByProject, projectKeyOf, subdomainKeyOf, classificationLabelOf, NO_SUBDOMAIN_LABEL, DEMO_GROUP_LABEL, NO_PROJECT_LABEL } from "../lib/registry-flow";
+
+describe("Вкладка 0: группа 1-го уровня — ПРОЕКТ, внутри — субдомен (FE-013)", () => {
   const all = [...SNAPSHOT_DOCUMENTS, DEMO_CHAT];
 
-  it("ключ субдомена: classification в нижнем регистре; demo → demo; неизвестное → «не указан»", () => {
-    expect(subdomainKeyOf({ classification: "Core" })).toBe("core");
-    expect(subdomainKeyOf({ classification: "supporting" })).toBe("supporting");
-    expect(subdomainKeyOf({ classification: "Generic" })).toBe("generic");
-    expect(subdomainKeyOf({ classification: null })).toBe("");
-    expect(subdomainKeyOf({ classification: "Weird" })).toBe("");
-    expect(subdomainKeyOf({ demo: true, classification: "Core" })).toBe("demo");
+  it("проект определяется по полю project, не по имени; demo → demo", () => {
+    expect(projectKeyOf({ project: "XDiary", name: "Anything" })).toBe("XDiary");
+    expect(projectKeyOf({ project: "Chat" })).toBe("Chat");
+    expect(projectKeyOf({ project: null })).toBe("");
+    expect(projectKeyOf({ project: undefined })).toBe("");
+    expect(projectKeyOf({ demo: true, project: "XDiary" })).toBe("demo");
   });
 
-  it("порядок групп канонический: Core → Supporting → Generic → не указан → демо", () => {
-    const titles = groupBySubdomain(all).map((g) => g.title);
-    const idx = (t) => titles.indexOf(t);
-    expect(idx(SUBDOMAIN_LABEL.core)).toBeLessThan(idx(SUBDOMAIN_LABEL.supporting));
-    expect(idx(SUBDOMAIN_LABEL.supporting)).toBeLessThan(idx(SUBDOMAIN_LABEL.generic));
-    expect(titles[titles.length - 1]).toBe(SUBDOMAIN_LABEL.demo); // демо всегда последним
+  it("субдомен — дословно (trim), null/пусто → null (не выдумывается из classification)", () => {
+    expect(subdomainKeyOf({ subdomain: "  Метрики " })).toBe("Метрики");
+    expect(subdomainKeyOf({ subdomain: null })).toBeNull();
+    expect(subdomainKeyOf({ subdomain: "" })).toBeNull();
+    expect(subdomainKeyOf({ subdomain: undefined, classification: "Core" })).toBeNull(); // НЕ из classification
   });
 
-  it("на реальном снимке: 16 контекстов разложены по 3 субдоменам + демо, ни один не потерян", () => {
-    const groups = groupBySubdomain(all);
-    const keys = groups.map((g) => g.key);
-    expect(keys).toEqual(["core", "supporting", "generic", "demo"]);
-    const counts = Object.fromEntries(groups.map((g) => [g.key, g.items.length]));
-    expect(counts).toEqual({ core: 2, supporting: 11, generic: 3, demo: 1 });
-    expect(groups.reduce((n, g) => n + g.items.length, 0)).toBe(all.length); // 17, потерь нет
+  it("на реальном снимке: XDiary 11 / Chat 5 / демо 1, ни один контекст не потерян", () => {
+    const groups = groupByProject(all);
+    const byKey = Object.fromEntries(groups.map((g) => [g.key, g.count]));
+    expect(byKey).toEqual({ Chat: 5, XDiary: 11, demo: 1 });
+    expect(groups.reduce((n, g) => n + g.items.length, 0)).toBe(all.length);
+    expect(groups.map((g) => g.key)).toEqual(["Chat", "XDiary", "demo"]); // алфавитный порядок проектов, демо в конце
   });
 
-  it("каждая группа содержит только свои контексты (ключ совпадает у всех элементов)", () => {
-    for (const g of groupBySubdomain(all)) {
-      for (const it of g.items) expect(subdomainKeyOf(it)).toBe(g.key);
+  it("у всех реальных контекстов subdomain null → подгрупп НЕ рисуются (критерий карточки)", () => {
+    for (const g of groupByProject(all)) {
+      expect(g.subgroups, g.key).toBeNull();
     }
   });
 
-  it("поиск не ломает группировку: пустые группы не рисуются", () => {
-    const onlyCore = all.filter((i) => subdomainKeyOf(i) === "core");
-    const groups = groupBySubdomain(onlyCore);
-    expect(groups).toHaveLength(1);
-    expect(groups[0].key).toBe("core");
-    expect(groupBySubdomain([])).toEqual([]);
+  it("когда субдомен заполнен хотя бы у одного — появляются подгруппы; null → «Субдомен не указан», не теряется", () => {
+    const list = [
+      { designId: "a", project: "XDiary", subdomain: "Метрики" },
+      { designId: "b", project: "XDiary", subdomain: "Метрики" },
+      { designId: "c", project: "XDiary", subdomain: null },
+      { designId: "d", project: "Chat" }, // другой проект — не влияет на подгруппы XDiary
+    ];
+    const groups = groupByProject(list);
+    const xd = groups.find((g) => g.key === "XDiary");
+    expect(xd.subgroups).not.toBeNull();
+    expect(xd.subgroups.map((s) => s.title)).toEqual(["Метрики", NO_SUBDOMAIN_LABEL]);
+    expect(xd.subgroups.find((s) => s.title === NO_SUBDOMAIN_LABEL).items.map((i) => i.designId)).toEqual(["c"]);
+    // в проекте, где никто не заполнил субдомен, подгрупп нет
+    expect(groups.find((g) => g.key === "Chat").subgroups).toBeNull();
   });
 
-  it("контекст с незаполненным classification попадает в «не указан», а не теряется", () => {
-    const groups = groupBySubdomain([{ name: "Без субдомена", classification: "" }, ...all]);
-    const unknown = groups.find((g) => g.key === "");
-    expect(unknown.items).toHaveLength(1);
-    expect(unknown.items[0].name).toBe("Без субдомена");
+  it("classification НЕ влияет на группу — только метка на карточке", () => {
+    const list = [
+      { designId: "a", project: "XDiary", classification: "Core" },
+      { designId: "b", project: "XDiary", classification: "Supporting" },
+      { designId: "c", project: "Chat", classification: "Core" },
+    ];
+    const groups = groupByProject(list);
+    expect(groups.find((g) => g.key === "XDiary").items).toHaveLength(2); // Core и Supporting вместе
+    expect(groups.find((g) => g.key === "Chat").items).toHaveLength(1);
+    expect(classificationLabelOf({ classification: "Core" })).toBe("Core");
+    expect(classificationLabelOf({ classification: "" })).toBeNull();
+    expect(classificationLabelOf({ classification: null })).toBeNull();
+  });
+
+  it("контекст без project → «Проект не указан», не теряется; идёт перед демо", () => {
+    const groups = groupByProject([{ designId: "x" }, ...all]);
+    const keys = groups.map((g) => g.key);
+    expect(keys.indexOf("")).toBeGreaterThan(keys.indexOf("XDiary"));
+    expect(keys.indexOf("")).toBeLessThan(keys.indexOf("demo"));
+    expect(groups.find((g) => g.key === "").title).toBe(NO_PROJECT_LABEL);
+    expect(groups.find((g) => g.key === "").items.map((i) => i.designId)).toEqual(["x"]);
+  });
+
+  it("поиск не ломает группировку: пустые группы не рисуются", () => {
+    const onlyChat = all.filter((i) => projectKeyOf(i) === "Chat");
+    const groups = groupByProject(onlyChat);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].key).toBe("Chat");
+    expect(groupByProject([])).toEqual([]);
+  });
+
+  it("демо-набор — последняя группа с собственной меткой; подгрупп у демо нет", () => {
+    const groups = groupByProject(all);
+    const last = groups[groups.length - 1];
+    expect(last.key).toBe("demo");
+    expect(last.title).toBe(DEMO_GROUP_LABEL);
+    expect(last.subgroups).toBeNull();
   });
 });
 
@@ -166,5 +206,22 @@ describe("FE-001 этап 2: write доступен по факту ответа
     expect(init.body).toBe("{}");
     expect(init.headers["X-Gravitee-Api-Key"]).toBe("test-key");
     expect(JSON.parse(init.body)).toEqual({}); // пустое тело: required designId/name не выполнены
+  });
+});
+
+describe("FE-013 regression: карточки РЕЕСТРА (то, что рисует UI) несут project/subdomain", () => {
+  it("listSnapshot → карточки с project; группировка реестра = XDiary 11 / Chat 5 / demo 1 (а не «Проект не указан»)", () => {
+    // слепая зона FE-013: тесты группировки шли по сырым документам, а UI группирует КАРТОЧКИ из listSnapshot
+    const cards = listSnapshot({ page: 1, pageSize: 50 }).items;
+    for (const c of cards) expect(c, c.name).toHaveProperty("project");
+    const groups = groupByProject(cards);
+    const byKey = Object.fromEntries(groups.map((g) => [g.key, g.count]));
+    expect(byKey).toEqual({ Chat: 5, XDiary: 11, demo: 1 });
+    expect(groups.find((g) => g.key === "")).toBeUndefined(); // никто не потерялся в «Проект не указан»
+  });
+
+  it("карточка несёт subdomain (null по умолчанию) — подгруппы включаются, когда он заполнен", () => {
+    const cards = listSnapshot({ page: 1, pageSize: 50 }).items;
+    for (const c of cards) expect("subdomain" in c, c.name).toBe(true);
   });
 });

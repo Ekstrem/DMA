@@ -1,8 +1,8 @@
-import { useState, useEffect } from "react";
+import React, { useState, useEffect } from "react";
 import { Section } from "../components";
 import { listCanvases, isLiveMode } from "../lib/registry-api";
 import { SNAPSHOT_META } from "../lib/snapshot-api";
-import { registryModeLabel, groupBySubdomain } from "../lib/registry-flow";
+import { registryModeLabel, groupByProject, classificationLabelOf } from "../lib/registry-flow";
 import RegistrySettings from "./RegistrySettings";
 
 /**
@@ -63,7 +63,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
   };
 
   const items = state.data?.items ?? [];
-  const groups = groupBySubdomain(items);
+  const groups = groupByProject(items);
   const total = state.data?.total ?? 0;
   const err = state.error;
 
@@ -135,42 +135,64 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
             <table className="w-full text-sm">
               <thead className="bg-slate-50">
                 <tr>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-500">Субдомен / контекст</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-500">Проект / субдомен / контекст</th>
                   <th className="px-3 py-2 text-left text-xs font-medium text-slate-500">Статус</th>
                   <th className="px-3 py-2 text-left text-xs font-medium text-slate-500">Версия</th>
                   <th className="px-3 py-2 text-left text-xs font-medium text-slate-500">Обновлён</th>
                   <th className="px-3 py-2 text-right text-xs font-medium text-slate-500"></th>
                 </tr>
               </thead>
-              {/* Группировка по субдоменам (пожелание владельца 2026-12-10): Core → Supporting → Generic → не указан → демо.
-                  Один tbody на группу — валидный HTML; заголовок группы виден и при поиске (пустые группы не рисуются). */}
+              {/* FE-013: ПРОЕКТ → СУБДОМЕН (владелец 2026-12-10 14:40: «по субдоменам, на первом шаге — по проектам»).
+                  classification — только метка на карточке. Один tbody на проект — валидный HTML. */}
               {groups.map((g) => (
                 <tbody key={g.key}>
                   <tr className="border-t border-slate-200 bg-slate-100/70">
                     <td colSpan={5} className="px-3 py-1.5">
                       <span className="text-xs font-semibold text-slate-600">{g.title}</span>
-                      <span className="ml-2 text-xs text-slate-400">{g.items.length}</span>
+                      <span className="ml-2 text-xs text-slate-400">{g.count}</span>
                     </td>
                   </tr>
-                  {g.items.map((item) => (
-                    <tr
-                      key={item.designId}
-                      className={`border-t border-slate-100 hover:bg-slate-50 ${item.designId === designId ? "bg-amber-50" : ""}`}
-                    >
-                      <td className="px-3 py-2 font-medium">{item.name}</td>
-                      <td className="px-3 py-2">{statusBadge(item.status)}</td>
-                      <td className="px-3 py-2 text-slate-500">{item.version}</td>
-                      <td className="px-3 py-2 text-slate-400 text-xs">{item.updatedAt}</td>
-                      <td className="px-3 py-2 text-right">
-                        <button
-                          onClick={() => handleSelect(item)}
-                          disabled={busyId === item.id}
-                          className="px-2 py-1 text-xs rounded bg-indigo-100 hover:bg-indigo-200 disabled:bg-slate-100 disabled:text-slate-400 text-indigo-700 font-medium"
-                        >
-                          {busyId === item.id ? "Загрузка…" : "Выбрать"}
-                        </button>
-                      </td>
-                    </tr>
+                  {(g.subgroups ?? [{ key: null, title: null, items: g.items }]).map((sg) => (
+                    <React.Fragment key={sg.key ?? "__all"}>
+                      {sg.title !== null && (
+                        <tr className="border-t border-slate-100 bg-slate-50/60">
+                          <td colSpan={5} className="px-3 py-1 pl-7">
+                            <span className="text-xs font-medium text-slate-500">{sg.title}</span>
+                            <span className="ml-2 text-xs text-slate-400">{sg.items.length}</span>
+                          </td>
+                        </tr>
+                      )}
+                      {sg.items.map((item) => {
+                        const cls = classificationLabelOf(item);
+                        return (
+                          <tr
+                            key={item.designId}
+                            className={`border-t border-slate-100 hover:bg-slate-50 ${item.designId === designId ? "bg-amber-50" : ""}`}
+                          >
+                            <td className="px-3 py-2 font-medium">
+                              {item.name}
+                              {cls && (
+                                <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[11px] align-middle" title="Стратегическая классификация (метка, не группа)">
+                                  {cls}
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2">{statusBadge(item.status)}</td>
+                            <td className="px-3 py-2 text-slate-500">{item.version}</td>
+                            <td className="px-3 py-2 text-slate-400 text-xs">{item.updatedAt}</td>
+                            <td className="px-3 py-2 text-right">
+                              <button
+                                onClick={() => handleSelect(item)}
+                                disabled={busyId === item.id}
+                                className="px-2 py-1 text-xs rounded bg-indigo-100 hover:bg-indigo-200 disabled:bg-slate-100 disabled:text-slate-400 text-indigo-700 font-medium"
+                              >
+                                {busyId === item.id ? "Загрузка…" : "Выбрать"}
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </React.Fragment>
                   ))}
                 </tbody>
               ))}

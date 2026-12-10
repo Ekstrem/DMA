@@ -138,38 +138,77 @@ export function createRegistryController(app) {
   };
 }
 
-/* ── Группировка вкладки 0 по субдоменам (пожелание владельца 2026-12-10) ────────────────
- * Субдомен = стратегическая классификация контекста (PDR: Core / Supporting / Generic) —
- * поле `classification` документа BCC. Порядок групп: Core → Supporting → Generic →
- * «не указан» → демо-набор. Поиск/фильтр не ломает группировку: пустые группы не рисуются.
+/* ── Группировка вкладки 0: ПРОЕКТ → СУБДОМЕН (FE-013, исправление FE-012) ───────────
+ * Владелец 2026-12-10 14:40: «Я просил группировку по субдоменам, а не стратегической роли…
+ * На первом шаге разрешаю классифицировать по проектам». FE-012 группировала по classification
+ * (Core/Supporting/Generic) — это стратегическая РОЛЬ контекста, не субдомен; теперь только метка.
+ * Канон @AR 3da21864: project (XDiary/Chat/null) и subdomain (string|null, ≤120) приходят в документе BCC;
+ * субдомен заполняет владелец модели, из classification НЕ вычисляется.
+ *
+ * Структура: группа 1-го уровня — проект (алфавитный порядок, счётчик), внутри — подгруппы по субдомену,
+ * если он заполнен хотя бы у одного контекста проекта (null → «Субдомен не указан», не теряется);
+ * если ни у одного не заполнен — подгрупп не рисуем. Демо-набор — последней группой.
  */
 
-export const SUBDOMAIN_ORDER = ["core", "supporting", "generic", ""];
+export const NO_SUBDOMAIN_LABEL = "Субдомен не указан";
+export const NO_PROJECT_LABEL = "Проект не указан";
+export const DEMO_GROUP_LABEL = "Демо-набор (5 вкладок)";
 
-export const SUBDOMAIN_LABEL = {
-  core: "Core Domain — ядро",
-  supporting: "Supporting Subdomain — поддержка",
-  generic: "Generic Subdomain — общее",
-  "": "Субдомен не указан",
-  demo: "Демо-набор (5 вкладок)",
-};
-
-/** Ключ субдомена карточки: demo → "demo", иначе classification в нижнем регистре, неизвестное → "". */
-export function subdomainKeyOf(item) {
+/** Ключ группы 1-го уровня: demo → "demo"; иначе project (как есть) или «не указан». */
+export function projectKeyOf(item) {
   if (item?.demo) return "demo";
-  const k = String(item?.classification ?? "").trim().toLowerCase();
-  return Object.prototype.hasOwnProperty.call(SUBDOMAIN_LABEL, k) && k !== "demo" ? k : "";
+  const p = String(item?.project ?? "").trim();
+  return p || "";
 }
 
-/** items → [{ key, title, items }] в каноническом порядке; пустые группы отсутствуют. */
-export function groupBySubdomain(items = []) {
-  const buckets = new Map();
+/** Ключ подгруппы: субдомен дословно (trim), иначе null → «не указан». */
+export function subdomainKeyOf(item) {
+  const sd = String(item?.subdomain ?? "").trim();
+  return sd || null;
+}
+
+/** items → [{ key, title, count, items, subgroups: [{ key, title, items }] | null }] */
+export function groupByProject(items = []) {
+  const projects = new Map();
   for (const it of items) {
-    const k = subdomainKeyOf(it);
-    if (!buckets.has(k)) buckets.set(k, []);
-    buckets.get(k).push(it);
+    const pk = projectKeyOf(it);
+    if (!projects.has(pk)) projects.set(pk, []);
+    projects.get(pk).push(it);
   }
-  return [...SUBDOMAIN_ORDER, "demo"]
-    .filter((k) => buckets.has(k))
-    .map((k) => ({ key: k, title: SUBDOMAIN_LABEL[k], items: buckets.get(k) }));
+  // демо — всегда последним; проекты — алфавитно, «не указан» — перед демо
+  const keys = [...projects.keys()].sort((a, b) => {
+    if (a === "demo") return 1;
+    if (b === "demo") return -1;
+    if (a === "") return 1;
+    if (b === "") return -1;
+    return a.localeCompare(b, "ru");
+  });
+  return keys.map((pk) => {
+    const list = projects.get(pk);
+    const isDemo = pk === "demo";
+    const title = isDemo ? DEMO_GROUP_LABEL : (pk || NO_PROJECT_LABEL);
+    // подгруппы по субдомену — только если заполнен хотя бы у одного; для демо не рисуем
+    const anySubdomain = !isDemo && list.some((it) => subdomainKeyOf(it) !== null);
+    let subgroups = null;
+    if (anySubdomain) {
+      const sd = new Map();
+      for (const it of list) {
+        const k = subdomainKeyOf(it);
+        const kk = k ?? "";
+        if (!sd.has(kk)) sd.set(kk, []);
+        sd.get(kk).push(it);
+      }
+      const sdKeys = [...sd.keys()].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, "ru")));
+      subgroups = sdKeys.map((k) => ({ key: k || null, title: k || NO_SUBDOMAIN_LABEL, items: sd.get(k) }));
+    }
+    return { key: pk, title, count: list.length, items: list, subgroups };
+  });
+}
+
+/* ── Совместимость: старые имена FE-012 (classification) — только для метки на карточке ── */
+
+/** Метка на карточке: classification как есть (Core/Supporting/Generic), пусто → null. Не группа. */
+export function classificationLabelOf(item) {
+  const c = String(item?.classification ?? "").trim();
+  return c || null;
 }
