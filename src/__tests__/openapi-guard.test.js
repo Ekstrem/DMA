@@ -115,9 +115,13 @@ describe.skipIf(available.length === 0)("OpenAPI guard: клиент ↔ сер�
         const ok = CLIENT_SAVES[k].includes(r) || verdictGated.includes(r);
         expect(ok, `${k}: SaveDraft required '${r}' не отправляется клиентом`).toBe(true);
       }
-      // и наоборот: то, что клиент считает обязательным, должно быть required в сервисе
+      // Односторонне: клиент отправляет всё required. Обратное НЕ верно по канону (@AR 5cb5a34):
+      // отсутствие коллекции ≡ пустая — клиент МОЖЕТ слать необязательное поле, это законно.
+      // Прежнее правило «всё отправляемое должно быть required» возводило обход рантайма в канон
+      // ( reviews/MRD-closing-f4092a9 §4: пункт 1 сделан наоборот, а guard был зелёным).
+      const props = Object.keys(s?.properties || {});
       for (const f of CLIENT_SAVES[k]) {
-        expect(required, `${k}: '${f}' должен быть required в SaveDraft`).toContain(f);
+        expect(props, `${k}: '${f}' — клиент шлёт поле, которого нет в свойствах OpenAPI`).toContain(f);
       }
     });
 
