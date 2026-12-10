@@ -12,6 +12,7 @@ const browserGlobals = {
   setTimeout: "readonly", clearTimeout: "readonly", console: "readonly",
   URLSearchParams: "readonly", URL: "readonly", Blob: "readonly",
   document: "readonly", window: "readonly", location: "readonly",
+  navigator: "readonly", // ApiPanel: clipboard
 };
 
 const vitestGlobals = {

@@ -8,13 +8,14 @@ import {
 } from "./canvases";
 import ContextRegistry from "./canvases/ContextRegistry";
 import CanvasActions from "./components/CanvasActions";
+import ApiContractPanel from "./components/ApiContractPanel";
 import { isLiveMode, probeWriteSupport } from "./lib/registry-api";
 import { createRegistryController, INITIAL_TAB, TAB_ORDER, EXPORT_TARGET } from "./lib/registry-flow";
 import { saveCanvas, executeCommand } from "./lib/commands-api";
-import { saveMaterializedView, executeMvCommand, publishBlockers } from "./lib/mv-api";
+import { saveMaterializedView, executeMvCommand, publishBlockers, mvStateToDocument, materializedViewOpenApi } from "./lib/mv-api";
 import { saveAggregateDesign, executeAggCommand } from "./lib/agg-api";
-import { saveCommandApi, executeCmdCommand } from "./lib/cmd-api";
-import { saveQueryApi, executeQueryCommand, queryPublishBlockers, queryDraftBlockers } from "./lib/query-api";
+import { saveCommandApi, executeCmdCommand, cmdStateToDocument, commandApiOpenApi } from "./lib/cmd-api";
+import { saveQueryApi, executeQueryCommand, queryPublishBlockers, queryDraftBlockers, queryStateToDocument, queryApiOpenApi } from "./lib/query-api";
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
 import { aggStateFromSnapshot } from "./lib/agg-from-snapshot";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
@@ -295,6 +296,7 @@ export default function App({ initialTab = INITIAL_TAB }) {
             <CanvasActions
               bc={cmd}
               docLabel="Command API"
+              extra={<ApiContractPanel openapi={commandApiOpenApi(cmdStateToDocument(cmd))} docLabel="Command API" fileName="command-api.openapi.json" />}
               onSave={applyCmdCommand("save")}
               onPublish={applyCmdCommand("publish")}
               onRevise={applyCmdCommand("revise")}
@@ -309,6 +311,7 @@ export default function App({ initialTab = INITIAL_TAB }) {
             <CanvasActions
               bc={mv}
               docLabel="MV-документ"
+              extra={<ApiContractPanel openapi={materializedViewOpenApi(mvStateToDocument(mv))} docLabel="MV" fileName="materialized-views.openapi.json" />}
               onSave={applyMvCommand("save")}
               onPublish={applyMvCommand("publish")}
               onRevise={applyMvCommand("revise")}
@@ -324,6 +327,7 @@ export default function App({ initialTab = INITIAL_TAB }) {
             <CanvasActions
               bc={query}
               docLabel="Query API"
+              extra={<ApiContractPanel openapi={queryApiOpenApi(queryStateToDocument(query))} docLabel="Query API" fileName="query-api.openapi.json" />}
               onSave={applyQueryCommand("save")}
               onPublish={applyQueryCommand("publish")}
               onRevise={applyQueryCommand("revise")}
