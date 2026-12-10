@@ -16,6 +16,9 @@ const ADC_SNAPSHOT = adcSnapshot;
 import { createRegistryController, INITIAL_TAB, TAB_ORDER, EXPORT_TARGET } from "./lib/registry-flow";
 import { saveCanvas, executeCommand } from "./lib/commands-api";
 import { saveMaterializedView, executeMvCommand, publishBlockers } from "./lib/mv-api";
+import { saveAggregateDesign, executeAggCommand } from "./lib/agg-api";
+import { saveCommandApi, executeCmdCommand } from "./lib/cmd-api";
+import { saveQueryApi, executeQueryCommand } from "./lib/query-api";
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
 import { downloadMd } from "./lib/download";
@@ -118,6 +121,13 @@ export default function App() {
   };
   const applyCommand = (kind, extra = {}) =>
     applyDocCommand(bc, setBc, (k, d, o) => (k === "save" ? saveCanvas(d, o) : executeCommand(k, d, o)), "Канвас")(kind, extra);
+  // ADC/Command/Query (FE-002/003/004): те же пять команд, свои API-модули; ADC требует aggregateKey
+  const applyAggCommand = (kind, extra = {}) =>
+    applyDocCommand(agg, setAgg, (k, d, o) => (k === "save" ? saveAggregateDesign(d, { ...o, aggregateKey: agg.aggregateKey ?? null }) : executeAggCommand(k, d, { ...o, aggregateKey: agg.aggregateKey ?? null })), "ADC-документ")(kind, extra);
+  const applyCmdCommand = (kind, extra = {}) =>
+    applyDocCommand(cmd, setCmd, (k, d, o) => (k === "save" ? saveCommandApi(d, o) : executeCmdCommand(k, d, o)), "Command API")(kind, extra);
+  const applyQueryCommand = (kind, extra = {}) =>
+    applyDocCommand(query, setQuery, (k, d, o) => (k === "save" ? saveQueryApi(d, o) : executeQueryCommand(k, d, o)), "Query API")(kind, extra);
   const applyMvCommand = (kind, extra = {}) =>
     applyDocCommand(mv, setMv, (k, d, o) => (k === "save" ? saveMaterializedView(d, o) : executeMvCommand(k, d, o)), "MV")(kind, extra);
 
@@ -228,7 +238,18 @@ export default function App() {
           </>
         )}
         {tab === "agg" && (aggDemoMode ? (
-          <AggregateCanvas data={agg} setData={setAgg} />
+          <>
+            <CanvasActions
+              bc={agg}
+              docLabel="ADC-документ"
+              onSave={applyAggCommand("save")}
+              onPublish={applyAggCommand("publish")}
+              onRevise={applyAggCommand("revise")}
+              onDeprecate={(reason) => applyAggCommand("deprecate", { reason })()}
+              showToast={showToast}
+            />
+            <AggregateCanvas data={agg} setData={setAgg} />
+          </>
         ) : (
           <AggregateSnapshot
             aggregates={aggregatesForCurrentContext}
@@ -236,7 +257,20 @@ export default function App() {
             onSelect={setAggSelectedKey}
           />
         ))}
-        {tab === "cmd" && <CommandApiCanvas data={cmd} setData={setCmd} />}
+        {tab === "cmd" && (
+          <>
+            <CanvasActions
+              bc={cmd}
+              docLabel="Command API"
+              onSave={applyCmdCommand("save")}
+              onPublish={applyCmdCommand("publish")}
+              onRevise={applyCmdCommand("revise")}
+              onDeprecate={(reason) => applyCmdCommand("deprecate", { reason })()}
+              showToast={showToast}
+            />
+            <CommandApiCanvas data={cmd} setData={setCmd} />
+          </>
+        )}
         {tab === "mv" && (
           <>
             <CanvasActions
@@ -252,7 +286,20 @@ export default function App() {
             <MaterializedViewsCanvas data={mv} setData={setMv} />
           </>
         )}
-        {tab === "query" && <QueryApiCanvas data={query} setData={setQuery} />}
+        {tab === "query" && (
+          <>
+            <CanvasActions
+              bc={query}
+              docLabel="Query API"
+              onSave={applyQueryCommand("save")}
+              onPublish={applyQueryCommand("publish")}
+              onRevise={applyQueryCommand("revise")}
+              onDeprecate={(reason) => applyQueryCommand("deprecate", { reason })()}
+              showToast={showToast}
+            />
+            <QueryApiCanvas data={query} setData={setQuery} />
+          </>
+        )}
       </main>
 
       {/* ─── Toast ────────────────────────────────────────────── */}
