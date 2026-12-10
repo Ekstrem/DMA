@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
  * Приёмка «спека = рантайм» для FE-004 — только после переимпорта; здесь проверяется транспорт.
  */
 
-import { executeCmdCommand, loadCmdByDesignLive, cmdStateToDocument, CommandError as CmdError } from "../lib/cmd-api";
+import { executeCmdCommand, loadCmdByDesignLive, cmdStateToDocument, CANONICAL_RESPONSE_DTO, CommandError as CmdError } from "../lib/cmd-api";
 import { executeQueryCommand, loadQueryByDesignLive, queryStateToDocument } from "../lib/query-api";
 import { SETTINGS_KEYS } from "../lib/registry-api";
 import { initCmd, initQuery } from "../lib/schema";
@@ -163,5 +163,38 @@ describe("Query API live (по DTO)", () => {
 
   it("документ Query содержит apiVersion", () => {
     expect(queryStateToDocument(queryState()).apiVersion).toBe("1.0.0");
+  });
+});
+
+describe("Command API: канонический responseDto (named test FE-003 по @AR e485458a)", () => {
+  it("шаблон фиксирован: литералы включая reasons-строку \"string[]\", не массив", () => {
+    expect(CANONICAL_RESPONSE_DTO).toEqual({
+      aggregateId: "Guid",
+      version: "long",
+      result: "Success",
+      reasons: "string[]",
+      isSuccess: true,
+    });
+    expect(Array.isArray(CANONICAL_RESPONSE_DTO.reasons)).toBe(false);
+    expect(Object.isFrozen(CANONICAL_RESPONSE_DTO)).toBe(true);
+  });
+
+  it("Start и Save отправляют шаблон дословно — Publish с каноническим responseDto → 200", async () => {
+    setLive();
+    const calls = [];
+    globalThis.fetch = vi.fn(async (url, init) => {
+      calls.push({ url, body: init.body ? JSON.parse(init.body) : null });
+      if (url.endsWith("/publish")) return ok({ commandApiId: DOC_ID, version: 5, status: "Published", result: "Success", reasons: [] });
+      return ok({ commandApiId: DOC_ID, version: 1, status: "Draft", result: "Success", reasons: [] });
+    });
+    await executeCmdCommand("start", cmdState(), { designId: DESIGN_ID });
+    const doc = { ...cmdState(), _apiId: DOC_ID, _apiVersion: 1 };
+    const res = await executeCmdCommand("publish", doc, { designId: DESIGN_ID });
+    // канонический шаблон уходит в теле Start дословно
+    expect(calls[0].body.responseDto).toEqual(CANONICAL_RESPONSE_DTO);
+    // Publish проходит и возвращает Published
+    expect(calls[1].url).toContain("/publish");
+    expect(res.response.status).toBe("Published");
+    expect(res.response.version).toBe(5);
   });
 });
