@@ -14,6 +14,10 @@
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./schema";
 import { demoAgg, demoCmd, demoMv, demoQuery } from "./demo-data";
 import { isLiveMode, getCanvas, detailToBcState, mockDocument } from "./registry-api";
+import { loadAggregateByDesignLive, detailToAggState } from "./agg-api";
+
+/** Пустая форма ADC с createdWhen (обязателен в DTO): значение задаётся при создании формы, не при отправке. */
+const emptyAgg = () => ({ ...initAgg(), createdWhen: new Date().toISOString() });
 
 export const INITIAL_TAB = "ctx";
 
@@ -78,6 +82,15 @@ export function createRegistryController(app) {
       try {
         const detail = await getCanvas(item.id);
         app.setBc(detailToBcState(detail)); // version/status — из detail, как есть
+        // FE-002 этап 2: подтянуть ADC-документ выбранного дизайна (если есть); ошибка ADC не блокирует BCC
+        if (isLiveMode()) {
+          try {
+            const list = await loadAggregateByDesignLive(item.designId);
+            app.setAgg(list && list.length ? detailToAggState(list[0]) : initAgg());
+          } catch {
+            app.setAgg(emptyAgg());
+          }
+        }
       } catch (e) {
         app.showToast(`Не загружен «${item.name}»: ${e.status ? `HTTP ${e.status}` : ""} ${e.message}`.trim());
         return false;
@@ -92,7 +105,7 @@ export function createRegistryController(app) {
       const id = crypto.randomUUID();
       app.setDesignId(id);
       app.setBc(initBC());
-      app.setAgg(initAgg());
+      app.setAgg(emptyAgg());
       app.setCmd(initCmd());
       app.setMv(initMV());
       app.setQuery(initQuery());

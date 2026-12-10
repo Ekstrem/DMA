@@ -18,6 +18,7 @@
  */
 
 import { createCommandEngine, createMockStore, runCommand, CommandError, describeCommandError } from "./command-engine.js";
+import { getSettings } from "./registry-api";
 
 export { CommandError, describeCommandError };
 
@@ -231,7 +232,97 @@ export function aggregateDesignMarkdown(d) {
  * Команда над состоянием формы. `aggregateKey` обязателен для Start; для существующего берётся из `_aggregateKey`.
  * Повторный Save → /draft того же aggregateDesignId; Start только для нового документа.
  */
+
+/* ── Живой транспорт (FE-002 этап 2) ───────────────────────────────
+ * Base URL берётся из настроек: host из bcApi.baseUrl + канонический путь артефакта
+ * (`/api/v1/aggregate-designs`). Ключ Gravitee один на все пять API (проверено на стенде).
+ * Мок-движок остаётся для демо/снимок-режима — живой путь включается только при заданных
+ * Base URL и ключе.
+ */
+
+function liveBase() {
+  const { baseUrl } = getSettings();
+  const host = String(baseUrl || "").replace(/\/api\/v1\/[^/]+\/?$/, "");
+  return host ? `${host}/api/v1/aggregate-designs` : "";
+}
+
+function liveOn() {
+  const s = getSettings();
+  return Boolean(s.baseUrl && s.apiKey);
+}
+
+async function liveJson(method, path, body) {
+  const { apiKey } = getSettings();
+  let res;
+  try {
+    res = await fetch(liveBase() + path, {
+      method,
+      headers: { "Content-Type": "application/json", Accept: "application/json", "X-Gravitee-Api-Key": apiKey },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch (e) {
+    throw new CommandError(0, `Шлюз недоступен: ${e.message}`);
+  }
+  const text = await res.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch { /* не JSON */ }
+  if (!res.ok) {
+    const reasons = json?.reasons ?? json?.errors ?? [];
+    const base = json?.title || json?.detail || json?.message || `HTTP ${res.status}`;
+    throw new CommandError(res.status, reasons.length ? `${base}: ${reasons.join("; ")}` : base);
+  }
+  return json;
+}
+
+/** Ответ CommandResponse → форма движка (version/status/result/reasons) + состояние формы. */
+function fromLiveResponse(r, agg, { designId, key }) {
+  const response = { version: r?.version, status: r?.status, result: r?.result ?? "Success", reasons: r?.reasons ?? [] };
+  const next = {
+    ...agg,
+    _apiId: r?.aggregateDesignId ?? agg._apiId,
+    _designId: r?.designId ?? designId ?? agg._designId,
+    _aggregateKey: r?.aggregateKey ?? key ?? agg._aggregateKey,
+    _apiVersion: r?.version ?? agg._apiVersion,
+    _apiStatus: r?.status ?? agg._apiStatus,
+    _apiResult: response.result,
+    _apiReasons: response.reasons,
+  };
+  return { response, next };
+}
+
+/** Живой путь: те же пять команд, но POST через Gravitee. */
+async function liveAggCommand(kind, agg, { designId, aggregateKey, reason }) {
+  const doc = aggStateToDocument(agg);
+  const id = agg._apiId;
+  const expectedVersion = agg._apiVersion;
+  const key = agg._aggregateKey ?? aggregateKey ?? slug(agg.name);
+
+  if (kind === "start") {
+    if (!designId) throw new CommandError(0, "Нет designId — выберите контекст во вкладке 0");
+    if (!key) throw new CommandError(0, "Нет aggregateKey — задайте имя агрегата");
+    const r = await liveJson("POST", "", { designId, aggregateKey: key, ...doc });
+    return fromLiveResponse(r, agg, { designId, key });
+  }
+  if (!id) throw new CommandError(0, "Документ ещё не создан: сначала Start");
+  if (kind === "save") {
+    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion, ...doc });
+    return fromLiveResponse(r, agg, { designId, key });
+  }
+  const body = kind === "deprecate" ? { expectedVersion, reason } : { expectedVersion };
+  const r = await liveJson("POST", `/${encodeURIComponent(id)}/${kind}`, body);
+  return fromLiveResponse(r, agg, { designId, key });
+}
+
+/** Живое чтение: документы дизайна (0..N) — для загрузки ADC выбранного контекста. */
+export async function loadAggregateByDesignLive(designId) {
+  if (!liveOn()) return null;
+  const arr = await liveJson("GET", `/by-design/${encodeURIComponent(designId)}`);
+  // Контракт 4-query-api: by-design возвращает МАССИВ (0..N). Не-массив — аномалия, не подставляем чужой документ.
+  return Array.isArray(arr) ? arr : [];
+}
+
 export async function executeAggCommand(kind, agg, { designId, aggregateKey = null, writeEnabled = true, reason = "" } = {}) {
+  if (liveOn()) return liveAggCommand(kind, agg, { designId, aggregateKey, reason });
   const { engine } = ensure();
   const doc = aggStateToDocument(agg);
   const key = agg._aggregateKey ?? aggregateKey ?? slug(agg.name);
