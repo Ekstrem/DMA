@@ -145,7 +145,8 @@ describe.skipIf(!load("cmd"))("Command: вердикт ecebf749 — Draft с sou
 describe.skipIf(available.length === 0)("Канон версии @AR 6291201f (7e8dde2): apiVersion — идентичность, version — только integer в ответе", () => {
   for (const k of ["cmd", "query"]) {
     const requestSchemas = (o) =>
-      ["", "/{id}/draft"].map((suffix) => {
+      ["", "/{}/draft"].map((suffix) => {
+        // оба операнда в нормализованной форме: norm() сворачивает {anything} -> {}
         const p = Object.keys(o.paths).find((x) => norm(x) === `${SERVICES[k].prefix}${suffix}`);
         const sch = o.paths[p].post.requestBody.content["application/json"].schema;
         const name = sch["$ref"] ? sch["$ref"].split("/").pop() : null;
