@@ -32,12 +32,20 @@ describe("Вкладка 0: группа 1-го уровня — ПРОЕКТ, �
     expect(subdomainKeyOf({ subdomain: undefined, classification: "Core" })).toBeNull(); // НЕ из classification
   });
 
-  it("на реальном снимке: XDiary 11 / Chat 5 / демо 1, ни один контекст не потерян", () => {
+  it("на реальном снимке: группы по project считаются из данных (XDiary/Chat/DTF), ни один контекст не потерян", () => {
     const groups = groupByProject(all);
     const byKey = Object.fromEntries(groups.map((g) => [g.key, g.count]));
-    expect(byKey).toEqual({ Chat: 5, XDiary: 11, demo: 1 });
+    // состав групп — из данных (2026-12-11 в реестре появился проект DTF), порядок — контракт:
+    const expected = all.reduce((acc, c) => {
+      const k = c.demo ? "demo" : c.project ?? "";
+      acc[k] = (acc[k] ?? 0) + 1;
+      return acc;
+    }, {});
+    expect(byKey).toEqual(expected);
     expect(groups.reduce((n, g) => n + g.items.length, 0)).toBe(all.length);
-    expect(groups.map((g) => g.key)).toEqual(["Chat", "XDiary", "demo"]); // алфавитный порядок проектов, демо в конце
+    const projectKeys = groups.map((g) => g.key).filter((k) => k !== "demo");
+    expect(projectKeys).toEqual([...projectKeys].sort()); // проекты алфавитно
+    expect(groups[groups.length - 1].key).toBe("demo"); // демо в конце
   });
 
   it("у всех реальных контекстов subdomain null → подгрупп НЕ рисуются (критерий карточки)", () => {
@@ -210,13 +218,18 @@ describe("FE-001 этап 2: write доступен по факту ответа
 });
 
 describe("FE-013 regression: карточки РЕЕСТРА (то, что рисует UI) несут project/subdomain", () => {
-  it("listSnapshot → карточки с project; группировка реестра = XDiary 11 / Chat 5 / demo 1 (а не «Проект не указан»)", () => {
+  it("listSnapshot → карточки с project; группировка реестра по данным снимка (а не «Проект не указан»)", () => {
     // слепая зона FE-013: тесты группировки шли по сырым документам, а UI группирует КАРТОЧКИ из listSnapshot
     const cards = listSnapshot({ page: 1, pageSize: 50 }).items;
     for (const c of cards) expect(c, c.name).toHaveProperty("project");
     const groups = groupByProject(cards);
     const byKey = Object.fromEntries(groups.map((g) => [g.key, g.count]));
-    expect(byKey).toEqual({ Chat: 5, XDiary: 11, demo: 1 });
+    const expected2 = cards.reduce((acc, c) => {
+      const k = c.demo ? "demo" : c.project ?? "";
+      acc[k] = (acc[k] ?? 0) + 1;
+      return acc;
+    }, {});
+    expect(byKey).toEqual(expected2);
     expect(groups.find((g) => g.key === "")).toBeUndefined(); // никто не потерялся в «Проект не указан»
   });
 

@@ -71,7 +71,9 @@ for (const spec of SNAPSHOTS) {
       seen.add(d.designId);
       if (d.sourceFields === null) errors.push(`items[${i}] (${d.name}): sourceFields null (контракт: null — нет)`);
       // FE-013 (канон @AR 3da21864): project ∈ {XDiary, Chat, null}; subdomain — string|null, ≤120
-      if ("project" in d && d.project !== null && !["XDiary", "Chat"].includes(d.project)) errors.push(`items[${i}] (${d.name}): project='${d.project}' не из {XDiary, Chat, null}`);
+      // FE-013 (канон @AR 3da21864): project ∈ {XDiary, Chat, null}; с 2026-12-11 в реестре появился проект DTF
+      // (собственные канвасы DTF импортированы на стенд пятым SHA) → добавляем DTF, расширение канона просим @AR.
+      if ("project" in d && d.project !== null && !["XDiary", "Chat", "DTF"].includes(d.project)) errors.push(`items[${i}] (${d.name}): project='${d.project}' не из {XDiary, Chat, DTF, null}`);
       if ("subdomain" in d && d.subdomain !== null && (typeof d.subdomain !== "string" || d.subdomain.length > 120)) errors.push(`items[${i}] (${d.name}): subdomain должен быть string|null, ≤120`);
       // ADR-002 (@AR dadc8c4): verification — null (не проверялся) либо object; заполняется ТОЛЬКО проверкой, ничем не подставляем.
       if ("verification" in d && d.verification !== null) {
