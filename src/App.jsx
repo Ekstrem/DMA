@@ -14,7 +14,7 @@ import { saveCanvas, executeCommand } from "./lib/commands-api";
 import { saveMaterializedView, executeMvCommand, publishBlockers } from "./lib/mv-api";
 import { saveAggregateDesign, executeAggCommand } from "./lib/agg-api";
 import { saveCommandApi, executeCmdCommand } from "./lib/cmd-api";
-import { saveQueryApi, executeQueryCommand } from "./lib/query-api";
+import { saveQueryApi, executeQueryCommand, queryPublishBlockers } from "./lib/query-api";
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
 import { aggStateFromSnapshot } from "./lib/agg-from-snapshot";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
@@ -328,6 +328,7 @@ export default function App({ initialTab = INITIAL_TAB }) {
               onPublish={applyQueryCommand("publish")}
               onRevise={applyQueryCommand("revise")}
               onDeprecate={(reason) => applyQueryCommand("deprecate", { reason })()}
+              publishBlockers={queryPublishBlockers}
               showToast={showToast}
             />
             <QueryApiCanvas data={query} setData={setQuery} />
