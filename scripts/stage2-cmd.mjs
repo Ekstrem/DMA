@@ -46,20 +46,30 @@ const apiVersion = "1.0.0";
  * здесь он нужен, чтобы пройти Publish и проверить Revise на живом сервисе.
  */
 const FULL_RESPONSE = process.env.BCC_FULL_RESPONSE === "1";
+// Канон (@AR e485458a, 3-command-api §3): responseDto — ФИКСИРОВАННЫЙ шаблон, литералы дословно.
+// reasons — строка-литерал "string[]", НЕ массив и НЕ пустая строка (проверено на живом сервисе).
 const canonicalResponse = {
   aggregateId: "Guid",
   version: "long",
   result: "Success",
-  reasons: "", // DTO OperationResponseDefinition: reasons is String, not Vec<String>
+  reasons: "string[]",
   isSuccess: true,
 };
 
-/** Документ по DTO: apiVersion — идентичность; коллекции всегда отправляются (пустыми, если нет данных). */
+/**
+ * Документ по DTO: apiVersion — идентичность; коллекции всегда отправляются (пустыми, если нет данных).
+ * Правила валидации Publish (вскрыты живым прогоном, на стендах не документированы):
+ *  - responseDto — ФИКСИРОВАННЫЙ шаблон, reasons — строка-литерал "string[]" (@AR e485458a);
+ *  - uri эндпоинта = `/api/v1/<contextName>` или `/api/v1/<contextName>/{id}/{action}`;
+ *  - contextName БЕЗ пробелов: с пробелами сопоставление uri не проходит (сообщение об ошибке
+ *    показывает ожидание с литеральными брекетами `[/{id}/{action}]`, что вводит в заблуждение).
+ */
 function content(over = {}) {
+  const ctx = over.contextName ?? "FE003probe";
   return {
-    contextName: "FE-003 probe",
+    contextName: ctx,
     apiVersion,
-    endpoints: [{ method: "POST", uri: "/api/v1/probe", command: "CreateProbe", requestDto: "CreateProbeRequest", state: "New" }],
+    endpoints: [{ method: "POST", uri: `/api/v1/${ctx}`, command: "CreateProbe", requestDto: "CreateProbeRequest", state: "New" }],
     busEvents: [{ event: "ProbeCreated", command: "CreateProbe", source: "ProbeService" }],
     requestDtos: [{ name: "CreateProbeRequest", fields: [] }],
     ...(FULL_RESPONSE ? { responseDto: canonicalResponse } : {}),
@@ -92,31 +102,31 @@ log(`2 Load: HTTP ${r.status} contextName="${loaded?.contextName}" apiVersion=${
 
 // 3. SaveDraft
 let v = loaded?.version ?? 1;
-r = await call("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion: v, ...content({ contextName: "FE-003 probe (save1)" }) });
+r = await call("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion: v, ...content({ contextName: "FE003probe-save1" }) });
 results.save1 = { status: r.status, version: r.json?.version };
 log(`3 SaveDraft(expectedVersion=${v}): HTTP ${r.status} version=${r.json?.version ?? "—"}`);
 v = r.json?.version ?? v;
 
 // 4. Повторный Save — тот же документ
-r = await call("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion: v, ...content({ contextName: "FE-003 probe (save2)" }) });
+r = await call("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion: v, ...content({ contextName: "FE003probe-save2" }) });
 const sameDoc = idOf(r.json) === id;
 results.save2 = { status: r.status, version: r.json?.version, sameDocument: sameDoc };
 log(`4 SaveDraft повторный(expectedVersion=${v}): HTTP ${r.status} version=${r.json?.version ?? "—"} тот же документ=${sameDoc}`);
 v = r.json?.version ?? v;
 
 // 5. No-op
-r = await call("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion: v, ...content({ contextName: "FE-003 probe (save2)" }) });
+r = await call("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion: v, ...content({ contextName: "FE003probe-save2" }) });
 results.noop = { status: r.status, before: v, after: r.json?.version };
 log(`5 No-op(expectedVersion=${v}): HTTP ${r.status} version=${r.json?.version ?? "—"} (не должна вырасти)`);
 
 // 6. Stale
-r = await call("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion: 1, ...content({ contextName: "FE-003 stale" }) });
+r = await call("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion: 1, ...content({ contextName: "FE003probe-stale" }) });
 results.stale = { status: r.status, reasons: r.json?.reasons ?? r.json?.error ?? null };
 log(`6 Stale(expectedVersion=1 при ${v}): HTTP ${r.status} ${JSON.stringify(results.stale.reasons ?? "").slice(0, 140)}`);
 
 // 7. Retry с тем же X-Correlation-Id
 const corr = crypto.randomUUID();
-const body7 = { expectedVersion: v, ...content({ contextName: "FE-003 probe (corr)" }) };
+const body7 = { expectedVersion: v, ...content({ contextName: "FE003probe-corr" }) };
 const r7a = await call("POST", `/${encodeURIComponent(id)}/draft`, body7, { "X-Correlation-Id": corr });
 const r7b = await call("POST", `/${encodeURIComponent(id)}/draft`, body7, { "X-Correlation-Id": corr });
 results.corr = { first: r7a.status, second: r7b.status, v1: r7a.json?.version, v2: r7b.json?.version, same: r7a.json?.version === r7b.json?.version };
