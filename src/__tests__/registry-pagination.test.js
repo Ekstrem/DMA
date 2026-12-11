@@ -26,7 +26,7 @@ function installStorage(init = {}) {
 }
 
 /** Заглушка сервиса: 75 документов, дефолт pageSize=20, честная нарезка по page/pageSize. */
-function stubPaged(total = 75, pageSize = 20) {
+function stubPaged(_total = 75, pageSize = 20) {
   const all = [...mk(21, null), ...mk(16, "Chat"), ...mk(7, "DTF"), ...mk(14, "CreditBank"), ...mk(17, "EShop")];
   const calls = [];
   vi.stubGlobal("fetch", vi.fn(async (url) => {
