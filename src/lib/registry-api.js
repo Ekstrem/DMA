@@ -150,6 +150,8 @@ export function detailToBcState(d) {
     // они в sourceFields; канонического top-level поля может не быть). Только строка; иначе «не указан».
     project: pickSourceString(d, "project"),
     subdomain: pickSourceString(d, "subdomain"),
+    // исходные значения полей владельца — для гейта Save до шестого SHA (bcSaveBlockers): правка vs «не трогал»
+    _ownerOriginal: { project: pickSourceString(d, "project"), subdomain: pickSourceString(d, "subdomain") },
     // Сервис ЗАМЕНЯЕТ sourceFields целиком (dto.rs: source_fields: self.source_fields), без слияния.
     // Чтобы правка project не уничтожила миграционные ключи (migration.*, sourceText), форма несёт
     // исходный map целиком; bcStateToDocument накладывает на него правки владельца.

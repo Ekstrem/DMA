@@ -13,7 +13,7 @@ import { isLiveMode, probeWriteSupport } from "./lib/registry-api";
 import { liveJson, liveBase, liveOn } from "./lib/live-transport";
 import { CommandError } from "./lib/command-engine";
 import { createRegistryController, INITIAL_TAB, TAB_ORDER, EXPORT_TARGET } from "./lib/registry-flow";
-import { saveCanvas, executeCommand } from "./lib/commands-api";
+import { saveCanvas, executeCommand, bcSaveBlockers } from "./lib/commands-api";
 import { saveMaterializedView, executeMvCommand, publishBlockers, mvStateToDocument, materializedViewOpenApi, loadMvByDesignLive } from "./lib/mv-api";
 import { saveAggregateDesign, executeAggCommand } from "./lib/agg-api";
 import { saveCommandApi, executeCmdCommand, cmdStateToDocument, commandApiOpenApi } from "./lib/cmd-api";
@@ -246,6 +246,8 @@ export default function App({ initialTab = INITIAL_TAB }) {
               onPublish={applyCommand("publish")}
               onRevise={applyCommand("revise")}
               onDeprecate={(reason) => applyCommand("deprecate", { reason })()}
+              // FE-021: до шестого SHA правка полей владельца у существующего документа съедается noop-save
+              saveBlockers={bcSaveBlockers}
               showToast={showToast}
             />
             <BoundedContextCanvas data={bc} setData={setBc} />
