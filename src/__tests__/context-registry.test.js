@@ -221,6 +221,50 @@ describe("FE-007: реестр по GET через Gravitee", () => {
     expect(r.items[1].project).toBeUndefined();
   });
 
+  it("канон b28dc4f: список сам отдал project+subdomain → деталей НЕ дочитываем (0 запросов)", async () => {
+    const calls = mockFetch(() =>
+      json(200, {
+        items: [
+          { ...DETAIL, id: "a", project: "DTF", subdomain: null },
+          { ...DETAIL, id: "b", project: "Chat", subdomain: "Интимное здоровье" },
+        ],
+        total: 2,
+        page: 1,
+        pageSize: 50,
+      })
+    );
+    const r = await listCanvases({ page: 1, pageSize: 50 });
+    expect(calls.length).toBe(1); // только список — обход снят сам
+    expect(r.detailFetches).toBe(0);
+    expect(r.items[0]).toMatchObject({ id: "a", project: "DTF", subdomain: null }); // null из списка — не теряется
+    expect(r.items[1]).toMatchObject({ id: "b", project: "Chat", subdomain: "Интимное здоровье" });
+  });
+
+  it("частичный переход: список отдал только project → дочитываются только те карточки, где нет subdomain", async () => {
+    const calls = mockFetch((url) =>
+      url === `${BASE}?page=1&pageSize=50`
+        ? json(200, { items: [{ ...DETAIL, id: "a", project: "DTF", subdomain: "Chat" }, { ...DETAIL, id: "b", project: "Chat" }], total: 2, page: 1, pageSize: 50 })
+        : json(200, { ...DETAIL, project: "Chat", subdomain: "Метрики" })
+    );
+    const r = await listCanvases({ page: 1, pageSize: 50 });
+    expect(r.detailFetches).toBe(1); // только «b»
+    expect(calls.map((c) => c.url.replace(BASE, ""))).toEqual(["?page=1&pageSize=50", "/b"]);
+    expect(r.items[0].subdomain).toBe("Chat"); // из списка, не перезаписан деталями
+    expect(r.items[1].subdomain).toBe("Метрики");
+  });
+
+  it("проект из sourceFields.project миграции (до 6-го SHA) — читается, когда канонического поля нет", async () => {
+    const { project, subdomain, ...bare } = DETAIL;
+    mockFetch((url) =>
+      url === `${BASE}?page=1&pageSize=50`
+        ? json(200, { items: [{ ...bare, id: "a" }], total: 1, page: 1, pageSize: 50 })
+        : json(200, { ...bare, sourceFields: { project: "DTF", sourceText: "x" } })
+    );
+    const r = await listCanvases({ page: 1, pageSize: 50 });
+    expect(r.items[0].project).toBe("DTF");
+    expect(r.items[0].subdomain).toBeUndefined(); // не выдумываем
+  });
+
   it("пустой реестр стенда → total 0 / items [] — отображается как «пусто», не как ошибка", async () => {
     mockFetch(() => json(200, { items: [], total: 0, page: 1, pageSize: 50 }));
     const r = await listCanvases({});
