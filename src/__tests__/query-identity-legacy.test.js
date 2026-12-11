@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { initQuery } from "../lib/schema.js";
-import { queryDraftBlockers, queryPublishBlockers, queryStateToDocument } from "../lib/query-api.js";
+import { queryDraftBlockers, queryPublishBlockers, queryStateToDocument, detailToQueryState } from "../lib/query-api.js";
 
 /**
  * Живой прогон 2026-12-10 нашёл два расхождения формы с сервисом, которых блокеры не видели:
@@ -40,13 +40,12 @@ describe("FE-015: identity формы и место legacy-текста (по ф
     expect(queryDraftBlockers(q).join(" | ")).toMatch(/contextName must contain/);
   });
 
-  it("legacy-текст уходит в документный sourceFields; per-item sourceFields не отправляются", () => {
+  it("legacy-текст: DTO — в документный sourceFields, потребитель — СТРОКОЙ в своём sourceFields (норма @AR 67f73675)", () => {
     const doc = queryStateToDocument(full());
-    expect("sourceFields" in doc.responseDtos[0]).toBe(false);
-    expect("sourceFields" in doc.consumers[0]).toBe(false);
+    expect("sourceFields" in doc.responseDtos[0]).toBe(false); // per-DTO в каноне нет
+    expect(typeof doc.consumers[0].sourceFields).toBe("string"); // per-consumer: канон = DTO (0fff904)
     expect(doc.sourceFields).toEqual({
       "responseDto:ProbeItem": '"id": Uuid ← MV: probe_view.id',
-      "consumer:UI.endpoints": "GET /api/v1/probe",
     });
   });
 
@@ -56,6 +55,33 @@ describe("FE-015: identity формы и место legacy-текста (по ф
     q.consumers[0].endpoints = "";
     const doc = queryStateToDocument(q);
     expect("sourceFields" in doc).toBe(false);
+    expect("sourceFields" in doc.consumers[0]).toBe(false); // пустая строка потребителя не отправляется
     expect(queryPublishBlockers(q)).toEqual([]); // структура подтверждена, публикация разрешена
+  });
+
+  it("чтение: строка потребителя восстанавливается из consumers[].sourceFields; старый документный map — тоже", () => {
+    const fresh = detailToQueryState({
+      queryApiId: "q", designId: "d", version: 1, status: "Draft", contextName: "C", apiVersion: "1.0.0",
+      endpoints: [], responseDtos: [],
+      consumers: [{ consumer: "UI", endpoints: [], purpose: "", sourceFields: "GET /a, GET /b" }],
+    });
+    expect(fresh.consumers[0].endpoints).toBe("GET /a, GET /b");
+
+    const old = detailToQueryState({
+      queryApiId: "q", designId: "d", version: 1, status: "Draft", contextName: "C", apiVersion: "1.0.0",
+      endpoints: [], responseDtos: [],
+      sourceFields: { "consumer:UI.endpoints": "GET /old" },
+      consumers: [{ consumer: "UI", endpoints: [], purpose: "" }],
+    });
+    expect(old.consumers[0].endpoints).toBe("GET /old"); // документы, записанные до 0fff904, не теряются
+  });
+
+  it("чтение: канонические endpoints приоритетнее текста — подтверждённая структура не подменяется", () => {
+    const st = detailToQueryState({
+      queryApiId: "q", designId: "d", version: 1, status: "Draft", contextName: "C", apiVersion: "1.0.0",
+      endpoints: [], responseDtos: [],
+      consumers: [{ consumer: "UI", endpoints: ["GET /confirmed"], purpose: "", sourceFields: "GET /stale text" }],
+    });
+    expect(st.consumers[0].endpoints).toBe("GET /confirmed");
   });
 });

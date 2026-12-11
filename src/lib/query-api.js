@@ -97,9 +97,9 @@ export function paginationOf(dto) {
 }
 
 /**
- * Legacy-текст формы → документный `sourceFields` (объект). Ключи стабильные и машинночитаемые:
- * `responseDto:<имя>` — аннотированный текст полей, `consumer:<имя>.endpoints` — исходный текст эндпоинтов.
- * Пустые значения не отправляются.
+ * Legacy-текст формы → ДОКУМЕНТНЫЙ `sourceFields` (объект). Используется только для ЧТЕНИЯ старых документов:
+ * пока DTO потребителя ждал map (до 0fff904), клиент клал текст потребителя сюда, под ключ
+ * `consumer:<имя>.endpoints`. Ключи стабильные: `responseDto:<имя>`, `consumer:<имя>.endpoints`.
  */
 export function sourceFieldsOf(q) {
   const out = {};
@@ -117,7 +117,8 @@ export function sourceFieldsOf(q) {
 }
 
 export function queryStateToDocument(q) {
-  const legacy = sourceFieldsOf(q);
+  // в документный map уходят только тексты DTO; текст потребителя — строкой в его собственном sourceFields
+  const dtoLegacy = Object.fromEntries(Object.entries(sourceFieldsOf(q)).filter(([k]) => k.startsWith("responseDto:")));
   return {
     contextName: q.contextName,
     apiVersion: String(q.version ?? "").trim(),
@@ -139,9 +140,10 @@ export function queryStateToDocument(q) {
       consumer: c.consumer,
       endpoints: consumerEndpointsOf(c),
       purpose: c.purpose,
+      // канон: «свободный текст формы — строка в source*» (@AR 67f73675); DTO — Option<String> с 0fff904
+      ...(String(c.endpoints ?? "").trim() ? { sourceFields: String(c.endpoints).trim() } : {}),
     })),
-    // legacy-текст — на уровне документа (единственное место, которое принимают и канон, и DTO)
-    ...(Object.keys(legacy).length ? { sourceFields: legacy } : {}),
+    ...(Object.keys(dtoLegacy).length ? { sourceFields: dtoLegacy } : {}),
   };
 }
 
@@ -173,7 +175,12 @@ export function detailToQueryState(d) {
     consumers: (d.consumers ?? []).map((c) => ({
       _id: uid(),
       consumer: c.consumer ?? "",
-      endpoints: (Array.isArray(c.endpoints) && c.endpoints.length ? c.endpoints.join(", ") : "") || legacy[`consumer:${c.consumer}.endpoints`] || "",
+      // приоритет: канонические endpoints → строка потребителя (новый формат, 0fff904) → документный map (старые документы)
+      endpoints:
+        (Array.isArray(c.endpoints) && c.endpoints.length ? c.endpoints.join(", ") : "") ||
+        (typeof c.sourceFields === "string" && c.sourceFields.trim() ? c.sourceFields : "") ||
+        legacy[`consumer:${c.consumer}.endpoints`] ||
+        "",
       _endpoints: (c.endpoints ?? []).map((uri) => ({ _id: uid(), uri })),
       purpose: c.purpose ?? "",
     })),

@@ -1,6 +1,4 @@
 import { describe, it, expect } from "vitest";
-import { renderToStaticMarkup } from "react-dom/server";
-import ContextRegistry from "../canvases/ContextRegistry.jsx";
 import { groupByProject } from "../lib/registry-flow.js";
 
 /**
@@ -24,8 +22,7 @@ describe("FE-019: реестр — сворачиваемые группы, «о
   it("с субдоменами: сворачиваются субдомены, проект-заголовок не кликабелен", () => {
     const groups = groupByProject(items);
     expect(groups[0].subgroups.map((s) => s.title).sort()).toEqual(["Chat", "MV"]);
-    const markup = renderToStaticMarkup(<ContextRegistry designId={null} onSelectItem={() => {}} onCreate={() => {}} showToast={() => {}} />);
-    // SSR без данных: проверяем контракт группировки, а не DOM
+    // SSR без данных: проверяем контракт группировки, а не DOM (клики — живой прогон CDP)
     expect(groups[0].subgroups.length).toBe(2);
   });
 

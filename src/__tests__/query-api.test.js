@@ -89,14 +89,15 @@ describe("К2: все поля initQuery() проходят roundtrip, вклю�
     expect(doc.sourceFields["responseDto:ChatDetailResponse"]).toContain("← MV: chat_sessions.id");
   });
 
-  it("consumers: endpoints свободным текстом → документный sourceFields при endpoints: []; сплит по запятой запрещён (вердикт AR 6cca7d9e)", () => {
+  it("consumers: endpoints свободным текстом → sourceFields СТРОКОЙ у потребителя (канон = DTO после 0fff904); endpoints: []; сплит по запятой запрещён", () => {
     expect(CONSUMER_ENDPOINTS_MAPPING).toBe("sourceFields");
     const doc = queryStateToDocument(fullQuery());
     const [c] = doc.consumers;
     expect(c.consumer).toBe("UI оператора");
     expect(c.endpoints).toEqual([]); // required по схеме, пустой до подтверждения
-    expect("sourceFields" in c).toBe(false); // канон ждёт строку, DTO — map: не отправляем per-consumer
-    expect(doc.sourceFields["consumer:UI оператора.endpoints"]).toBe("GET /api/v1/chat/{id}, GET /api/v1/chat");
+    // норма @AR 67f73675: «свободный текст формы — строка в source*»; DTO — Option<String> с 0fff904
+    expect(c.sourceFields).toBe("GET /api/v1/chat/{id}, GET /api/v1/chat");
+    expect("consumer:UI оператора.endpoints" in (doc.sourceFields ?? {})).toBe(false); // в документный map больше не кладём
     expect(c.purpose).toBe("Показать очередь и детали");
   });
 
