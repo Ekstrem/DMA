@@ -143,6 +143,26 @@ export async function saveCanvas(bc, opts) {
   return executeCommand(bc._apiId ? "save" : "start", bc, opts);
 }
 
+/**
+ * FE-021 / @LM 6fc53f98: гейт Save ДО отправки. До шестого SHA @MRD (п.в: SaveDraft применяет diff
+ * sourceFields при неизменном canonical) сервис возвращает 200 и НЕ применяет правку полей владельца
+ * (project/subdomain) у существующего документа — noop-save. Пользователь решил бы, что сохранилось.
+ * Блокируем только: существующий документ И поле владельца действительно изменено.
+ * После шестого SHA гейт снимается (условие NOOP_SAVE_FIXED).
+ */
+const NOOP_SAVE_FIXED = false; // шестой SHA @MRD, п.в — перевести в true живым фактом (FE-021)
+
+export function bcSaveBlockers(bc) {
+  if (NOOP_SAVE_FIXED) return [];
+  if (!bc?._apiId) return []; // новый документ: Start применяет sourceFields сразу
+  if (!bc?._ownerOriginal) return []; // документ не грузился с сервера — сравнивать не с чем
+  const changed = ["project", "subdomain"].filter((k) => String(bc[k] ?? "") !== String(bc._ownerOriginal[k] ?? ""));
+  if (changed.length === 0) return [];
+  return [
+    `Поля владельца (${changed.map((k) => (k === "project" ? "Проект" : "Субдомен")).join(", ")}): сохранение у существующего документа сейчас не применится сервисом (noop-save, шестой SHA в работе). Поле можно задать при создании документа — или дождаться выкатки.`,
+  ];
+}
+
 function mockEngine() {
   if (!engine) resetMockCommands();
   return engine;
