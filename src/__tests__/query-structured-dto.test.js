@@ -62,12 +62,12 @@ describe("К1: маппинг подтверждённой структуры в
     expect(doc.responseDtos[0].fields).toEqual([{ name: "total", type: "Int64", computedExpression: "sum(probe_view.amount)" }]);
   });
 
-  it("endpoints потребителя берутся ТОЛЬКО из явных строк — сплит свободного текста запрещён", () => {
+  it("endpoints потребителя берутся ТОЛЬКО из явных строк — сплит свободного текста запрещён; текст — строкой в sourceFields", () => {
     const doc = queryStateToDocument(state({ consumers: [consumer({ endpoints: "/api/v1/probe, /api/v1/other" })] }));
     expect(doc.consumers[0].endpoints).toEqual(["/api/v1/probe"]);
-    // per-consumer sourceFields не отправляется (канон ждёт строку, DTO — map): текст уходит в документный объект
-    expect("sourceFields" in doc.consumers[0]).toBe(false);
-    expect(doc.sourceFields["consumer:UI.endpoints"]).toBe("/api/v1/probe, /api/v1/other");
+    // сплит запрещён (6cca7d9e), но сам текст сохраняется строкой у потребителя (норма 67f73675, DTO 0fff904)
+    expect(doc.consumers[0].sourceFields).toBe("/api/v1/probe, /api/v1/other");
+    expect("consumer:UI.endpoints" in (doc.sourceFields ?? {})).toBe(false);
   });
 
   it("roundtrip: сервисный документ → форма → документ без потерь", () => {
