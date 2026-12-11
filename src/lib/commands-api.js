@@ -150,7 +150,7 @@ export async function saveCanvas(bc, opts) {
  * Блокируем только: существующий документ И поле владельца действительно изменено.
  * После шестого SHA гейт снимается (условие NOOP_SAVE_FIXED).
  */
-const NOOP_SAVE_FIXED = false; // шестой SHA @MRD, п.в — перевести в true живым фактом (FE-021)
+const NOOP_SAVE_FIXED = true; // снят живым фактом: check:source-fields-diff → exit 0 (FE-021)
 
 export function bcSaveBlockers(bc) {
   if (NOOP_SAVE_FIXED) return [];
