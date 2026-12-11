@@ -34,6 +34,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
   const [busyId, setBusyId] = useState(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [live, setLive] = useState(isLiveMode());
+  const [openKey, setOpenKeyRaw] = useState(designId ? "__auto" : null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(q), 250);
@@ -64,6 +65,28 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
 
   const items = state.data?.items ?? [];
   const groups = groupByProject(items);
+  // Пожелание владельца 2026-12-11: «смотрю субдомен DTF, остальные свёрнуты». Режим «один открыт».
+  // Сворачиваем самый нижний уровень, который реально есть в данных: субдомены, если они заполнены
+  // (иначе их строки не рисуются), иначе — сами проекты. Ничего не выдумываем: на стенде субдоменов
+  // пока нет ни у одного документа (project есть у 5, DTF) — тогда сворачиваются проекты.
+  // По умолчанию открыт уровень, где лежит ТЕКУЩИЙ дизайн, иначе — ничего не раскрыто.
+  const keyOf = (pk, sk) => (sk === undefined ? `p:${pk}` : `${pk}||${sk}`);
+  const currentKey = (() => {
+    if (!designId) return null;
+    for (const g of groups) {
+      for (const sg of g.subgroups ?? [{ key: null, items: g.items }]) {
+        if (sg.items.some((it) => it.designId === designId)) {
+          return g.subgroups ? keyOf(g.key, sg.key) : keyOf(g.key);
+        }
+      }
+    }
+    return null;
+  })();
+  const effectiveOpen = openKey === "__auto" ? currentKey : openKey;
+  const toggle = (k) => setOpenKeyRaw((prev) => {
+    const cur = prev === "__auto" ? currentKey : prev;
+    return cur === k ? null : k; // «один открыт»: закрыл — всё свёрнуто
+  });
   const total = state.data?.total ?? 0;
   const err = state.error;
 
@@ -152,25 +175,47 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
               </thead>
               {/* FE-013: ПРОЕКТ → СУБДОМЕН (владелец 2026-12-10 14:40: «по субдоменам, на первом шаге — по проектам»).
                   classification — только метка на карточке. Один tbody на проект — валидный HTML. */}
-              {groups.map((g) => (
+              {groups.map((g) => {
+                // проект сворачивается сам, только если субдоменов нет (иначе сворачиваются они)
+                const projectKey = keyOf(g.key);
+                const projectCollapsible = !g.subgroups;
+                const projectOpen = effectiveOpen === projectKey;
+                return (
                 <tbody key={g.key}>
-                  <tr className="border-t border-slate-200 bg-slate-100/70">
+                  <tr
+                    className={`border-t border-slate-200 bg-slate-100/70 ${projectCollapsible ? "cursor-pointer select-none hover:bg-slate-200/70" : ""}`}
+                    onClick={projectCollapsible ? () => toggle(projectKey) : undefined}
+                    data-registry-project={g.title}
+                    data-open={projectCollapsible ? (projectOpen ? "true" : "false") : undefined}
+                  >
                     <td colSpan={5} className="px-3 py-1.5">
+                      {projectCollapsible && (
+                        <span className="inline-block w-4 text-slate-400 text-xs" aria-hidden="true">{projectOpen ? "▾" : "▸"}</span>
+                      )}
                       <span className="text-xs font-semibold text-slate-600">{g.title}</span>
                       <span className="ml-2 text-xs text-slate-400">{g.count}</span>
                     </td>
                   </tr>
-                  {(g.subgroups ?? [{ key: null, title: null, items: g.items }]).map((sg) => (
+                  {(g.subgroups ?? [{ key: null, title: null, items: g.items }]).map((sg) => {
+                    const subKey = g.subgroups ? keyOf(g.key, sg.key) : null;
+                    const subOpen = subKey !== null && effectiveOpen === subKey;
+                    return (
                     <React.Fragment key={sg.key ?? "__all"}>
                       {sg.title !== null && (
-                        <tr className="border-t border-slate-100 bg-slate-50/60">
+                        <tr
+                          className="border-t border-slate-100 bg-slate-50/60 cursor-pointer select-none hover:bg-slate-100/80"
+                          onClick={() => toggle(subKey)}
+                          data-registry-subgroup={sg.title}
+                          data-open={subOpen ? "true" : "false"}
+                        >
                           <td colSpan={5} className="px-3 py-1 pl-7">
+                            <span className="inline-block w-4 text-slate-400 text-xs" aria-hidden="true">{subOpen ? "▾" : "▸"}</span>
                             <span className="text-xs font-medium text-slate-500">{sg.title}</span>
                             <span className="ml-2 text-xs text-slate-400">{sg.items.length}</span>
                           </td>
                         </tr>
                       )}
-                      {sg.items.map((item) => {
+                      {(sg.title === null ? projectOpen || !projectCollapsible : subOpen) && sg.items.map((item) => {
                         const cls = classificationLabelOf(item);
                         return (
                           <tr
@@ -201,9 +246,11 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
                         );
                       })}
                     </React.Fragment>
-                  ))}
+                    );
+                  })}
                 </tbody>
-              ))}
+                );
+              })}
             </table>
           )}
         </div>

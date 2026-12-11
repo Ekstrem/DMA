@@ -175,7 +175,29 @@ export async function listCanvases(params = {}) {
   const qs = new URLSearchParams(
     Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")
   ).toString();
-  return getJson(qs ? `?${qs}` : "");
+  const list = await getJson(qs ? `?${qs}` : "");
+  // FE-013 (live): CanvasListItem НЕ несёт project/subdomain — они поля ДОКУМЕНТА. Группировка реестра
+  // «проект → субдомен» (пожелание владельца) нуждается в них, поэтому дочитываем детали каждой карточки.
+  // Каноническое поле появилось только в 6-м SHA (verification+subdomain); до его выкатки проект лежит
+  // в sourceFields.project миграции (бэклог FE-013) — читаем и оттуда. Ничего не выдумываем: нет ни там,
+  // ни там → карточка честно попадает в «Проект не указан». Ошибка дочтения не роняет реестр.
+  const items = Array.isArray(list?.items) ? list.items : [];
+  const details = await Promise.all(items.map((it) => getJson(`/${encodeURIComponent(it.id)}`).catch(() => null)));
+  const projectOf = (d, it) => d?.project ?? it.project ?? (typeof d?.sourceFields?.project === "string" ? d.sourceFields.project : undefined);
+  const subdomainOf = (d, it) => d?.subdomain ?? it.subdomain ?? (typeof d?.sourceFields?.subdomain === "string" ? d.sourceFields.subdomain : undefined);
+  return {
+    ...list,
+    items: items.map((it, i) => {
+      const d = details[i];
+      const project = projectOf(d, it);
+      const subdomain = subdomainOf(d, it);
+      return {
+        ...it,
+        ...(project !== undefined ? { project } : {}),
+        ...(subdomain !== undefined ? { subdomain } : {}),
+      };
+    }),
+  };
 }
 
 /** Документ: live → GET {base}/{id}; иначе снимок (демо Chat — через registry-flow/mockDocument). Start не вызывается. */
