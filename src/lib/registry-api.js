@@ -126,6 +126,14 @@ const INTEGRATION_REV = {
   SeparateWays: "SeparateWays",
 };
 
+/** Поле владельца модели из документа: top-level (если сервис его отдаёт) → sourceFields → «». Только строка. */
+function pickSourceString(d, key) {
+  const top = d?.[key];
+  if (typeof top === "string") return top;
+  const sf = d?.sourceFields?.[key];
+  return typeof sf === "string" ? sf : "";
+}
+
 /** Неизвестное значение НЕ подменяется default: остаётся как есть, чтобы было видно (контракт: без fallback). */
 export function detailToBcState(d) {
   const uid = () => Math.random().toString(36).slice(2, 9);
@@ -138,6 +146,14 @@ export function detailToBcState(d) {
     purpose: d.purpose ?? "",
     classification: CLASSIFICATION_REV[d.classification] ?? d.classification ?? "",
     role: ROLE_REV[d.role] ?? d.role ?? "",
+    // FE-021: поля владельца читаются из sourceFields (канон b28dc4f/f872429a: в CanvasDetailResponse
+    // они в sourceFields; канонического top-level поля может не быть). Только строка; иначе «не указан».
+    project: pickSourceString(d, "project"),
+    subdomain: pickSourceString(d, "subdomain"),
+    // Сервис ЗАМЕНЯЕТ sourceFields целиком (dto.rs: source_fields: self.source_fields), без слияния.
+    // Чтобы правка project не уничтожила миграционные ключи (migration.*, sourceText), форма несёт
+    // исходный map целиком; bcStateToDocument накладывает на него правки владельца.
+    _sourceFields: d.sourceFields && typeof d.sourceFields === "object" && !Array.isArray(d.sourceFields) ? { ...d.sourceFields } : null,
     inbound: (d.inbound ?? []).map((r) => ({ _id: uid(), who: r.who ?? "", what: r.what ?? "", format: r.format ?? "" })),
     outbound: (d.outbound ?? []).map((r) => ({ _id: uid(), whom: r.whom ?? "", what: r.what ?? "", format: r.format ?? "" })),
     language: (d.language ?? []).map((t) => ({ _id: uid(), term: t.term ?? "", definition: t.definition ?? "" })),

@@ -5,9 +5,17 @@ import { detailToBcState } from "../lib/registry-api.js";
 import { initBC } from "../lib/schema.js";
 
 /**
- * @AR f968b48b: «до правки UI @FE имеет тот же дефект при правке sourceFields» (SaveDraft — NOOP при
- * неизменном canonical, правки sourceFields молча отбрасываются — дефект сервиса, шестой SHA п.4).
- * Вопрос к клиенту: МОЖЕТ ЛИ он вообще править sourceFields? Если не может — дефект в UI не проявляется.
+ * ИСТОРИЯ ВОПРОСА (ответ на @AR f968b48b «UI @FE имеет тот же дефект при правке sourceFields»).
+ *
+ * ДО FE-021 (2026-12-11, PR #48): клиент НЕ мог править sourceFields — полей в форме не было,
+ * _sourceFields в форму не попадал, sourceFields не уходили никогда. Утверждение @AR не подтверждалось.
+ *
+ * ПОСЛЕ FE-021: поля «Проект»/«Субдомен» владельца модели ЕСТЬ (канон 1-bbc «заполняется владельцем»),
+ * и клиент правит sourceFields. Значит дефект noop-Save (f968b48b, шестой SHA п.в) ТЕПЕРЬ ДОСТИГАЕТ UI:
+ * для СУЩЕСТВУЮЩЕГО документа правка полей владельца молча не применится, пока сервис не применяет
+ * diff sourceFields при неизменном canonical. Для НОВОГО документа (Start) работает сразу.
+ *
+ * Этот файл фиксирует НОВОЕ состояние; поведение маппинга подробно — в bc-owner-fields.test.js.
  */
 const DOC = {
   id: "c1", designId: "d1", name: "Board", purpose: "p", classification: "Core", role: "Execution", status: "Published", version: 2,
@@ -15,26 +23,39 @@ const DOC = {
   sourceFields: { project: "Chat", sourceRef: "Chat/03-ddd/BC-Board" }, updatedAt: "2026-12-11T10:00:00Z",
 };
 
-describe("BCC sourceFields: правит ли их клиент (ответ на f968b48b)", () => {
-  it("ФАКТ: при чтении документа _sourceFields НЕ попадает в форму", () => {
+describe("BCC sourceFields в UI: состояние после FE-021 (было «не правит» — стало «правит»)", () => {
+  it("при чтении _sourceFields попадает в форму целиком, project/subdomain — из него", () => {
     const st = detailToBcState(DOC);
-    expect("_sourceFields" in st).toBe(false);
-    expect(st._sourceFields).toBeUndefined();
+    expect(st._sourceFields).toEqual(DOC.sourceFields);
+    expect(st.project).toBe("Chat");
   });
 
-  it("ФАКТ: sourceFields не отправляются ни при загрузке документа, ни из пустой формы", () => {
-    expect("sourceFields" in bcStateToDocument(detailToBcState(DOC))).toBe(false);
-    expect("sourceFields" in bcStateToDocument(initBC())).toBe(false);
-  });
-
-  it("ГРАНИЦА: клиент НЕ МОЖЕТ править project/subdomain/sourceFields — полей нет в форме; дефект noop-Save в UI не проявляется", () => {
+  it("поля «Проект»/«Субдомен» ЕСТЬ на вкладке 1 (select без свободного ввода + текст)", () => {
     const src = readFileSync(new URL("../canvases/BoundedContextCanvas.jsx", import.meta.url), "utf8");
-    expect(src).not.toMatch(/_sourceFields|"project"|"subdomain"|set\("project"|set\("subdomain"/);
+    expect(src).toMatch(/data-field="project"/);
+    expect(src).toMatch(/<select[\s\S]*?data-field="project"/);
+    expect(src).toMatch(/data-field="subdomain"/);
+    expect(src).toMatch(/BC_PROJECTS/);
   });
 
-  it("ПОТЕНЦИАЛ: если _sourceFields задать — уйдут как есть (неизменными), т.е. существующее поведение — перенос, не правка", () => {
-    const bc = initBC();
-    bc._sourceFields = { project: "DTF" };
-    expect(bcStateToDocument(bc).sourceFields).toEqual({ project: "DTF" });
+  it("поля лежат ВНУТРИ секции «1. Имя контекста»; нумерация секций 1–10 не тронута", () => {
+    const src = readFileSync(new URL("../canvases/BoundedContextCanvas.jsx", import.meta.url), "utf8");
+    const nums = [...src.matchAll(/title="(\d+)\. /g)].map((m) => Number(m[1])).sort((a, b) => a - b);
+    expect(nums).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    const i1 = src.indexOf('title="1. Имя контекста"');
+    const i2 = src.indexOf('title="2. Назначение"');
+    const f = src.indexOf("<ProjectSubdomainFields");
+    expect(f).toBeGreaterThan(i1);
+    expect(f).toBeLessThan(i2);
+  });
+
+  it("ГРАНИЦА (достижима после FE-021): правка полей владельца уходит в sourceFields — до шестого SHA live-сохранение существующего документа молча не применится", () => {
+    const st = detailToBcState(DOC);
+    st.project = "DTF";
+    expect(bcStateToDocument(st).sourceFields.project).toBe("DTF"); // уходит; применит ли сервис — вопрос сервиса
+  });
+
+  it("пустая новая форма по-прежнему не отправляет sourceFields", () => {
+    expect("sourceFields" in bcStateToDocument(initBC())).toBe(false);
   });
 });

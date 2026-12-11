@@ -2,12 +2,20 @@ import { uid } from "./uid.js";
 
 // ─── Bounded Context Canvas ─────────────────────────────────────────
 
+/** Известные проекты канона (1-bbc §«Проект и DTF»): XDiary / Chat / DTF. «—» = не указан. */
+export const BC_PROJECTS = ["XDiary", "Chat", "DTF"];
+export const BC_SUBDOMAIN_MAX = 120;
+
 /** @returns {BCState} */
 export const initBC = () => ({
   name: "",
   purpose: "",
   classification: "",
   role: "",
+  // FE-021: поля владельца модели (канон 1-bbc «заполняется владельцем»). Хранятся в sourceFields документа,
+  // в каноническую структуру не входят. «» = не указан (поле не отправляется).
+  project: "",
+  subdomain: "",
   inbound: [{ _id: uid(), who: "", what: "", format: "" }],
   outbound: [{ _id: uid(), whom: "", what: "", format: "" }],
   language: [{ _id: uid(), term: "", definition: "" }],
