@@ -193,7 +193,28 @@ export async function listCanvases(params = {}) {
   const qs = new URLSearchParams(
     Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")
   ).toString();
-  const list = await getJson(qs ? `?${qs}` : "");
+  // ДЕФЕКТ 2026-12-12 (найден при закрытии FE-021): реестр дочитывался ТОЛЬКО первой страницей
+  // (pageSize 50 из UI, дефолт сервиса 20). При 75 документах пользователь видел «Всего: 75» и четверть
+  // списка; документы дальше границы (например «Доска») в DOM отсутствовали, а счётчики групп считались
+  // от обрезанного списка и ЛГАЛИ. Жёсткое pageSize — мина замедленного действия: реестр растёт.
+  // Решение: дочитывать страницы, пока не набран total (защита от бесконечного цикла — по total).
+  let list = await getJson(qs ? `?${qs}` : "");
+  const total = Number.isFinite(Number(list?.total)) ? Number(list.total) : (list?.items?.length ?? 0);
+  let items = Array.isArray(list?.items) ? list.items : [];
+  let page = Number(list?.page ?? 1);
+  const size = Number(list?.pageSize ?? items?.length ?? 20) || 20;
+  // qs — СТРОКА запроса: для следующей страницы разбираем её заново (Object.fromEntries(qs) по строке
+  // бросает «Iterator value is not an entry object» — поймано тестом registry-pagination).
+  const baseParams = Object.fromEntries(new URLSearchParams(qs));
+  for (let guard = 0; items.length < total && guard < 200; guard++) {
+    page += 1;
+    const next = await getJson(`?${new URLSearchParams({ ...baseParams, page, pageSize: size }).toString()}`);
+    const chunk = Array.isArray(next?.items) ? next.items : [];
+    if (chunk.length === 0) break; // сервис не отдал больше — не крутиться
+    items = items.concat(chunk);
+    list = { ...list, ...next, items };
+  }
+  list = { ...list, items, page: 1 };
   // Канон b28dc4f: в CanvasListItem (read-side) присутствуют project и subdomain — «чтобы клиент не
   // дочитывал детали карточек ради группировки». Но это КАНОН-ДОКУМЕНТ: сервис на 0fff904 этого поля ещё
   // не отдаёт (CanvasListItem: id, designId, name, classification, role, status, version, updatedAt), стенд
@@ -201,7 +222,7 @@ export async function listCanvases(params = {}) {
   // (обход временный и снимается сам, когда сервис начнёт отдавать поля). Проект до 6-го SHA лежит в
   // sourceFields.project миграции — читаем и оттуда. Нет ни там, ни там → «Проект не указан», не выдумываем.
   // Ошибка дочтения одной карточки не роняет реестр.
-  const items = Array.isArray(list?.items) ? list.items : [];
+  // items уже собран ДОЧИТЫВАНИЕМ страниц выше — второй раз не объявляем (иначе SyntaxError).
   const fromList = (it, k) => {
     const v = it?.[k];
     return typeof v === "string" ? v : v === null ? null : undefined;
