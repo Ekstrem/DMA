@@ -62,7 +62,23 @@ export function bcStateToDocument(bc) {
       .map((d) => ({ targetContext: d.context, pattern: mapOrSelf(INTEGRATION_MAP, d.type) })),
   };
   // rev 0.5: sourceFields необязателен; null/undefined — не отправляем
-  if (bc._sourceFields != null) doc.sourceFields = bc._sourceFields;
+  // FE-021: поля владельца (project/subdomain) — аннотации в sourceFields, не каноническая структура.
+  // Сервис заменяет map ЦЕЛИКОМ, поэтому исходные ключи (migration.*, sourceText) сохраняются,
+  // а поля владельца накладываются сверху; пустое значение = ключ ОТСУТСТВУЕТ (не пустая строка).
+  const owner = {};
+  if (typeof bc.project === "string" && bc.project.trim()) owner.project = bc.project.trim();
+  if (typeof bc.subdomain === "string" && bc.subdomain.trim()) owner.subdomain = bc.subdomain.trim().slice(0, 120);
+  const base = bc._sourceFields && typeof bc._sourceFields === "object" ? bc._sourceFields : null;
+  const merged = { ...(base ?? {}), ...owner };
+  // ключи, которые владелец очистил («—»), удаляются и из унаследованного map
+  if (!("project" in owner)) delete merged.project;
+  if (!("subdomain" in owner)) delete merged.subdomain;
+  const hasOwner = Object.keys(owner).length > 0;
+  const hasOther = Object.keys(merged).length > 0;
+  if (base !== null || hasOwner) {
+    if (hasOther) doc.sourceFields = merged;
+    // всё очищено и наследовать нечего → поле отсутствует
+  }
   return doc;
 }
 

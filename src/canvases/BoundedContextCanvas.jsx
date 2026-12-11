@@ -1,4 +1,50 @@
 import { Section, Input, TextArea, Radio, DynTable, DynList } from "../components";
+import { BC_PROJECTS, BC_SUBDOMAIN_MAX } from "../lib/schema";
+
+/**
+ * FE-021: поля владельца модели «Проект» / «Субдомен» (канон 1-bbc §«Проект и DTF»: заполняется владельцем).
+ * Лежат ВНУТРИ секции «1. Имя контекста», а не отдельной секцией: нумерация 1–10 закреплена журналом
+ * меток e2e (@TE), вставка между секциями её ломает. Проект — select без свободного ввода (XDiary/Chat/DTF),
+ * субдомен — текст ≤120. Пустое значение = «не указан» (ключ не отправляется).
+ * Зависимость: шестой SHA @MRD (SaveDraft применяет diff sourceFields) — до него live-сохранение
+ * уже существующего документа молча не применится; для НОВОГО документа (Start) работает сразу.
+ */
+function ProjectSubdomainFields({ data, set }) {
+  const label = "block text-xs text-slate-500";
+  const control =
+    "w-full border border-slate-200 rounded px-2 py-1.5 text-sm bg-slate-50 focus:outline-none focus:ring-1 focus:ring-indigo-400";
+  return (
+    <div className="mt-2 space-y-1.5" data-owner-fields>
+      <label className={label}>
+        Проект
+        <select
+          value={data.project ?? ""}
+          onChange={(e) => set("project")(e.target.value)}
+          className={control}
+          data-field="project"
+          title="Проект контекста: XDiary / Chat / DTF. «—» = не указан"
+        >
+          <option value="">— не указан</option>
+          {BC_PROJECTS.map((p) => (
+            <option key={p} value={p}>{p}</option>
+          ))}
+        </select>
+      </label>
+      <label className={label}>
+        Субдомен
+        <input
+          type="text"
+          value={data.subdomain ?? ""}
+          maxLength={BC_SUBDOMAIN_MAX}
+          onChange={(e) => set("subdomain")(e.target.value)}
+          placeholder="Например: Интимное здоровье, Метрики"
+          className={control}
+          data-field="subdomain"
+        />
+      </label>
+    </div>
+  );
+}
 
 const INTEGRATION_TYPES = [
   "SharedKernel",
@@ -19,6 +65,7 @@ export default function BoundedContextCanvas({ data, setData }) {
       {/* Row 1 */}
       <Section title="1. Имя контекста" color="amber">
         <Input value={data.name} onChange={set("name")} placeholder="Название контекста" />
+        <ProjectSubdomainFields data={data} set={set} />
       </Section>
       <Section title="2. Назначение" color="amber" span={2} hint="Зачем существует этот контекст">
         <TextArea
