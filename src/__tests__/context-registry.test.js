@@ -196,13 +196,29 @@ describe("FE-007: реестр по GET через Gravitee", () => {
     const calls = mockFetch(() => json(200, { items: [DETAIL], total: 1, page: 1, pageSize: 50 }));
     const r = await listCanvases({ q: "", page: 1, pageSize: 50 });
     expect(r.total).toBe(1);
-    expect(calls.length).toBe(1);
+    expect(calls.length).toBe(2); // список + детали карточки (project/subdomain — поля документа, FE-013)
     const { url, opts } = calls[0];
     expect(url).toBe(`${BASE}?page=1&pageSize=50`);
     expect(url).not.toMatch(/localhost:5000/);
     expect(url).not.toMatch(/bounded-context(\?|\/|$)/); // нет singular sectional-путей
     expect(opts.method).toBe("GET");
     expect(opts.headers["X-Gravitee-Api-Key"]).toBe(KEY);
+    expect(calls[1].url).toBe(`${BASE}/${DETAIL.id}`); // дочтение project/subdomain для группировки
+    expect(calls[1].opts.headers["X-Gravitee-Api-Key"]).toBe(KEY);
+  });
+
+  it("FE-013 (live): карточка enriched project/subdomain из деталей; ошибка деталей не роняет реестр", async () => {
+    mockFetch((url) =>
+      url === `${BASE}?page=1&pageSize=50`
+        ? json(200, { items: [{ ...DETAIL, id: "a" }, { ...DETAIL, id: "b" }], total: 2, page: 1, pageSize: 50 })
+        : url.endsWith("/a")
+          ? json(200, { ...DETAIL, project: "DTF", subdomain: "Chat" })
+          : json(500, { message: "boom" })
+    );
+    const r = await listCanvases({ page: 1, pageSize: 50 });
+    expect(r.items[0]).toMatchObject({ id: "a", project: "DTF", subdomain: "Chat" });
+    expect(r.items[1]).toMatchObject({ id: "b" }); // без полей → честно в «Проект не указан»
+    expect(r.items[1].project).toBeUndefined();
   });
 
   it("пустой реестр стенда → total 0 / items [] — отображается как «пусто», не как ошибка", async () => {
