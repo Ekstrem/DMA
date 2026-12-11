@@ -7,22 +7,33 @@
 //
 // Выход: 0 — список отдаёт оба поля; 1 — НЕ отдаёт (контракт не реализован); 2 — стенд недоступен.
 // Ключ — только из файла, в вывод не попадает (никогда не печатать key/заголовки).
+//
+// Адрес стенда и файл ключа переопределяются (как SNAPSHOT_DIR в snapshot.mjs), дефолт — preview-стенд:
+//   BCC_BASE_URL   — полный путь списка, напр. https://<host>/api/v1/bounded-contexts
+//   BCC_API_KEY_FILE — путь к файлу с ключом
+// Зачем: клиент берёт адрес из настроек (bcApi.baseUrl), стенд может переехать (сервисы уже переносили
+// в целевой репозиторий). Жёстко вшитый адрес дал бы ложное заключение от чужой точки. В выводе печатается
+// хост (без ключа), чтобы по логу было видно, ГДЕ проверено.
 import fs from "node:fs";
 
-const KEY_FILE = "C:/Users/About/Documents/DTF/secrets/bcc-preview-apikey.txt";
-const URL_ = "https://xdiary-vps1.taile0b6ee.ts.net/api/v1/bounded-contexts?page=1&pageSize=50";
+const DEFAULT_URL = "https://xdiary-vps1.taile0b6ee.ts.net/api/v1/bounded-contexts";
+const KEY_FILE = (process.env.BCC_API_KEY_FILE || "C:/Users/About/Documents/DTF/secrets/bcc-preview-apikey.txt").trim();
+const BASE = (process.env.BCC_BASE_URL || DEFAULT_URL).trim().replace(/\/+$/, "");
+const URL_ = `${BASE}${BASE.includes("?") ? "&" : "?"}page=1&pageSize=50`;
+const HOST = (() => { try { return new URL(BASE).host; } catch { return "(некорректный адрес)"; } })();
 
 if (!fs.existsSync(KEY_FILE)) {
-  console.error("list-item-contract: нет файла ключа — проверка невозможна");
+  console.error(`list-item-contract: нет файла ключа — проверка невозможна`);
   process.exit(2);
 }
 const key = fs.readFileSync(KEY_FILE, "utf8").trim();
 
+console.log(`list-item-contract: стенд = ${HOST}`);
 let res;
 try {
   res = await fetch(URL_, { headers: { Accept: "application/json", "X-Gravitee-Api-Key": key } });
 } catch (e) {
-  console.error(`list-item-contract: стенд недоступен — ${e.message}`);
+  console.error(`list-item-contract: стенд ${HOST} недоступен — ${e.message}`);
   process.exit(2);
 }
 if (!res.ok) {
