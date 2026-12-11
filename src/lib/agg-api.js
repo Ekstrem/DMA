@@ -104,9 +104,15 @@ export function detailToAggState(d) {
     endsWhen: d.endsWhen ?? "",
     description: d.description ?? "",
     valueObjects: (d.valueObjects ?? []).map((v) => {
-      const props = v.sourceProps ?? (Array.isArray(v.attributes) && v.attributes.length ? list(v.attributes.map((a) => a.name ?? a)) : "");
-      // структурированные атрибуты для сгруппированного вида (типы берутся из своего же текста sourceProps)
-      return { _id: uid(), name: v.name ?? "", props, attributes: parseAttributes(props), isRoot: boolToYesNo(v.isRoot) };
+      // Канонические attributes[] приоритетнее текста: с миграции b852a77 (@AR, ceaba0bd) сервис несёт
+      // ПОДТВЕРЖДЁННУЮ структуру [{name, type, required, cardinality}], а sourceProps может отсутствовать.
+      // Раньше здесь брались только имена (a.name) и тип терялся — карточки показывали «product → —».
+      const canonical = Array.isArray(v.attributes) && v.attributes.length ? v.attributes : null;
+      const attributes = canonical
+        ? canonical.map((a) => ({ _id: uid(), name: String(a?.name ?? ""), type: String(a?.type ?? "") }))
+        : parseAttributes(v.sourceProps);
+      const props = canonical ? attributesToText(attributes) : (v.sourceProps ?? attributesToText(attributes));
+      return { _id: uid(), name: v.name ?? "", props, attributes, isRoot: boolToYesNo(v.isRoot) };
     }),
     transitions: (d.transitions ?? []).map((t) => ({ _id: uid(), from: t.from ?? "", command: t.command ?? "", to: t.to ?? "" })),
     invariants: (d.invariants ?? []).map((i) => ({ _id: uid(), text: i.text ?? "" })),
