@@ -12,14 +12,16 @@ const SUITE = [
   { name: "check:source-fields-diff", file: "scripts/check-source-fields-diff.mjs", expect: 0, ok: "BCC: правка sourceFields применяется" },
   { name: "check:uri-name-diff", file: "scripts/check-uri-name-diff.mjs", expect: 0, ok: "Command: uriName/noEndpointsReason/sourceFields применяются" },
   { name: "verify:command-matrix", file: "scripts/verify-command-matrix.mjs", expect: 0, ok: "матрица Command = предсказание 12/0" },
-  { name: "audit:probes", file: "scripts/audit-probes.mjs", expect: 0, ok: "активных проб нет (реестр, не роли)" },
+  // preflight — это ОБЪЯВЛЕННЫЙ критерий готовности (момент приёмки/старта), поэтому audit идёт в --strict:
+  // «предупреждение» (@AR 13dd47af) уместно в обычном прогоне, а на приёмке подозрительное = отказ.
+  { name: "audit:probes --strict", file: "scripts/audit-probes.mjs", args: ["--strict"], expect: 0, ok: "активных проб нет + нет синтетических apiVersion (реестр, не роли)" },
 ];
 
 const rows = [];
 let blocked = 0;
 let broken = 0;
 for (const s of SUITE) {
-  const r = spawnSync("node", [s.file], { encoding: "utf8" });
+  const r = spawnSync("node", [s.file, ...(s.args ?? [])], { encoding: "utf8" });
   const code = r.status;
   const state = code === 2 ? "НЕ ВЫПОЛНЕН" : code === s.expect ? "OK" : "ЖДЁТ УСЛОВИЯ";
   if (code === 2) broken += 1;
