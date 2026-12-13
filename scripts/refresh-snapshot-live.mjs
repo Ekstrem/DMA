@@ -54,7 +54,9 @@ else {
       const sf = d.sourceFields ?? {};
       const project = it.project ?? sf.project ?? null;
       const subdomain = it.subdomain ?? sf.subdomain ?? null;
-      items.push({ ...d, ...(project !== null && project !== undefined ? { project } : {}), ...(subdomain !== null && subdomain !== undefined ? { subdomain } : {}) });
+      // project/subdomain пишем ВСЕГДА (null допустим): иначе потребитель вынужден различать «нет поля» и
+      // «проект не указан», а группировка на этом уже спотыкалась. Страж формата требует ключ у каждого документа.
+      items.push({ ...d, project: project ?? null, subdomain: subdomain ?? null });
     }
 
     // 3) валидация формы и запрет секретов/URL стенда

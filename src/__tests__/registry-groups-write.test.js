@@ -235,7 +235,12 @@ describe("FE-013 regression: карточки РЕЕСТРА (то, что ри�
       return acc;
     }, {});
     expect(byKey).toEqual(expected2);
-    expect(groups.find((g) => g.key === "")).toBeUndefined(); // никто не потерялся в «Проект не указан»
+    // Инвариант: в «Проект не указан» попадают РОВНО карточки без project (в реестре такие есть — следы проб),
+    // и ни одна карточка не теряется: сумма групп равна числу карточек.
+    const noProject = cards.filter((c) => (c.project ?? null) === null).length;
+    const emptyGroup = groups.find((g) => g.key === "");
+    expect(emptyGroup ? emptyGroup.count : 0).toBe(noProject);
+    expect(groups.reduce((n, g) => n + g.count, 0)).toBe(cards.length);
   });
 
   it("карточка несёт subdomain (null по умолчанию) — подгруппы включаются, когда он заполнен", () => {
