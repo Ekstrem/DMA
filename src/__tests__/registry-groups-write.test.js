@@ -216,9 +216,9 @@ describe("FE-001 этап 2: write доступен по факту ответа
     const [url, init] = f.mock.calls[0];
     expect(url).toContain("/api/v1/bounded-contexts");
     expect(init.method).toBe("POST");
-    expect(init.body).toBe("{}");
+    expect(JSON.parse(init.body)).toEqual({ probe: "write-support" }); // подпись в теле (@AR 8d78bf57)
     expect(init.headers["X-Gravitee-Api-Key"]).toBe("test-key");
-    expect(JSON.parse(init.body)).toEqual({}); // пустое тело: required designId/name не выполнены
+    expect(init.headers["X-DTF-Probe"]).toBe("write-support"); // машинная подпись для приборов
   });
 });
 
