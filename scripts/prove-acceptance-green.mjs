@@ -22,7 +22,7 @@ function sfHashOf(sourceFields) {
 function startRow(kind, designId, apiVersion, doc) {
   const key = `${designId}|${apiVersion}`;
   if (rows.has(key)) return { conflict: true, row: rows.get(key) };
-  const row = { id: `id-${++seq}`, kind, designId, apiVersion, revision: 1, doc: { ...doc, status: "Draft", version: 1, modelVersion: "1.0", designId, apiVersion, revision: 1, sourceFieldsHash: sfHashOf(doc.sourceFields) } };
+  const row = { id: `id-${++seq}`, kind, designId, apiVersion, revision: 1, doc: { ...doc, status: "Draft", version: 1, modelEdition: "1.0", designId, apiVersion, revision: 1, sourceFieldsHash: sfHashOf(doc.sourceFields) } };
   rows.set(key, row);
   return { row };
 }
