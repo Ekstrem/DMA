@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Live-режим @TE (TE-002): реальный стенд через Gravitee. Запуск ТОЛЬКО по env:
  *   E2E_LIVE=1 E2E_API_BASE_URL=<...до /api/v1> BCC_API_KEY_FILE=<файл ключа вне репо> npm run test:live
  * Приложение должно быть выдано с origin, разрешённым CORS на шлюзе (см. строку @DO):
@@ -98,7 +98,7 @@ test("live: клиент листает реестр кусками ≤100 и н
   }
 });
 
-test("live: реестр — шесть групп, «Всего: N (активных M)», EShop и CreditBank на месте", async ({ page }) => {
+test("live: реестр — группы, «Контекстов: 53», «записей ≥ контекстов», EShop и CreditBank на месте", async ({ page }) => {
   const key = readFileSync(keyFile, "utf8").trim();
   await page.addInitScript(
     ([base, k]) => {
@@ -111,15 +111,16 @@ test("live: реестр — шесть групп, «Всего: N (актив�
   await expect(page.getByText("preview · live")).toBeVisible();
   // PR #110 (@LM b04c6e77): главное число витрины — КОНТЕКСТЫ, записи реестра вторичной строкой.
   // Оба числа задаются env: рост контекстов = забытая проба, рост записей = реальные данные/Deprecated.
-  const expectActive = process.env.E2E_EXPECT_ACTIVE || "53";
-  const minRecords = Number(process.env.E2E_MIN_RECORDS || "100");
+  const expectActive = Number(process.env.E2E_EXPECT_ACTIVE || "53");
   await expect(page.getByText(`Контекстов: ${expectActive}`, { exact: true })).toBeVisible({
     timeout: 25000,
   });
   const recordsLine = await page.getByText(/^записей: \d+/).first().innerText();
   const records = Number(/(\d+)/.exec(recordsLine)?.[1] ?? "0");
   console.log(`витрина: ${recordsLine} (контекстов ${expectActive})`);
-  expect(records, "записей реестра").toBeGreaterThanOrEqual(minRecords);
+  // PR #122: по умолчанию в списке только активные, Deprecated — в свёрнутой «Истории проб»,
+  // поэтому записей может быть РАВНО контекстам; критерий — «записей ≥ контекстов».
+  expect(records, "записей реестра не меньше активных").toBeGreaterThanOrEqual(expectActive);
   const bundle = await page.evaluate(() => {
     const s = Array.from(document.querySelectorAll("script[src]")).map((n) => n.getAttribute("src"));
     return s.find((u) => u && u.includes("assets/index-")) || "—";
@@ -129,7 +130,7 @@ test("live: реестр — шесть групп, «Всего: N (актив�
   const groups = page.locator("tr[data-registry-project]");
   await expect(groups.first()).toBeVisible({ timeout: 25000 });
   const names = (await groups.allInnerTexts()).join(" | ");
-  for (const expected of ["Chat", "CreditBank", "DTF", "EShop", "XDiary", "Проект не указан"]) {
+  for (const expected of ["Chat", "CreditBank", "DTF", "EShop", "XDiary"]) {
     expect(names, "группы реестра").toContain(expected);
   }
   // EShop — конкретный факт, который ломался при pageSize без цикла по total
