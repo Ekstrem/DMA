@@ -78,7 +78,11 @@ async function main() {
     // КАНОНА), total реестра НЕ растёт. «v2+» окончательно отменён: версия больше не доказательство.
     // ВЕРСИЯ ДОКУМЕНТА = modelVersion (MAJOR.MINOR). EDM-агрегат имеет свой Version (timestamp) — это ДРУГАЯ
     // сущность, её в документах не читаем. Пока рантайм отдаёт legacy `version`, берём его с явной пометкой.
-    const mvOf = (d) => (d?.modelVersion !== undefined && d?.modelVersion !== null ? { v: String(d.modelVersion), field: "modelVersion" } : d?.version !== undefined && d?.version !== null ? { v: String(d.version), field: "version (legacy)" } : { v: "?", field: "нет" });
+    const mvOf = (d) =>
+      d?.modelEdition !== undefined && d?.modelEdition !== null ? { v: String(d.modelEdition), field: "modelEdition" }
+        : d?.modelVersion !== undefined && d?.modelVersion !== null ? { v: String(d.modelVersion), field: "modelVersion (промежуточное имя)" }
+          : d?.version !== undefined && d?.version !== null ? { v: String(d.version), field: "version (legacy)" }
+            : { v: "?", field: "нет" };
     const normVersion = (v) => (v === undefined || v === null ? "?" : String(v));
     const revOf = (d) => (d?.revision !== undefined && d?.revision !== null ? Number(d.revision) : null); // легаси: поля нет
     const totalRows = async () => {
@@ -137,7 +141,7 @@ async function main() {
     const hashNote = hashChanged === null
       ? "sourceFieldsHash: НЕ НАБЛЮДАЕМ (поля нет в DTO)"
       : `sourceFieldsHash изменился: ${hashChanged} | повтор не меняет: ${hashNoOpOnRepeat}`;
-    console.log(`source-fields-diff: база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | project=${JSON.stringify(g2.body?.sourceFields?.project)} | modelVersion ${vBefore} → ${vAfter} (неизменна: ${versionSame}; поле: ${mvA.field}) | ${revisionNote} | ${hashNote} | total ${rowsBefore} → ${rowsAfter} (не вырос: ${totalSame})`);
+    console.log(`source-fields-diff: база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | project=${JSON.stringify(g2.body?.sourceFields?.project)} | modelEdition ${vBefore} → ${vAfter} (неизменна: ${versionSame}; поле: ${mvA.field}) | ${revisionNote} | ${hashNote} | total ${rowsBefore} → ${rowsAfter} (не вырос: ${totalSame})`);
 
     const hashOk = hashChanged !== false && hashNoOpOnRepeat !== false; // «не наблюдаем» не считается провалом, но печатается
     if (applied && versionSame && revisionSame !== false && totalSame && hashOk) {
