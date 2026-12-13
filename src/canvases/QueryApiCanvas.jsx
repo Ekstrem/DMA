@@ -8,14 +8,19 @@ export default function QueryApiCanvas({ data, setData }) {
     <div className="grid grid-cols-3 gap-3">
       {/* Header */}
       <Section title="Контекст и версия" color="amber">
+        {/* ДЕФЕКТ 2026-12-13 (как в CommandApiCanvas): Input имеет жёсткий w-full, поэтому w-16 не работал,
+            версия занимала всю строку, а имя контекста сжималось до 18px. Явные обёртки: имя — остаток, версия — 64px. */}
         <div className="flex gap-2">
-          <Input
-            value={data.contextName}
-            onChange={set("contextName")}
-            placeholder="Имя контекста"
-            className="flex-1"
-          />
-          <Input value={data.version} onChange={set("version")} placeholder="v" className="w-16" />
+          <div className="flex-1 min-w-0">
+            <Input
+              value={data.contextName}
+              onChange={set("contextName")}
+              placeholder="Имя контекста"
+            />
+          </div>
+          <div className="w-16 shrink-0">
+            <Input value={data.version} onChange={set("version")} placeholder="v" />
+          </div>
         </div>
       </Section>
       <Section title="Потребители" color="orange" span={2} hint="Кто читает данные">
