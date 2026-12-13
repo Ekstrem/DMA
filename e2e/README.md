@@ -12,6 +12,31 @@ Playwright-подпроект (зона @TE, решение владельца 2
 - **негативный контроль:** `npm run test:negative` — против сборки с подложенным флагом stale
   (см. `run-negative.ps1`); доказывает, что кейс метки краснеет на дефекте.
 
+## Прибор сверки миграции (TE-003, read-only)
+
+`tools/check-migration-matrix.py` — только GET, ключ из файла (`BCC_API_KEY_FILE`), стенд через
+`E2E_API_BASE_URL` (до `/api/v1`). Матрица Command по 14 DTF-контекстам из identity-map
+(`E2E_IDENTITY_MAP`) + независимое чтение `project` у 16 BCC (detail и list) + таблица формы
+detail по сервисам (Command/Query/BCC).
+
+```powershell
+$env:E2E_API_BASE_URL="https://<стенд>/api/v1"
+$env:BCC_API_KEY_FILE="<файл ключа вне репо>"
+python tools/check-migration-matrix.py --mode=before --save=evidence/baseline.json
+# выкатка пакета сервисов
+python tools/check-migration-matrix.py --mode=after  --save=evidence/after.json
+```
+
+- `--mode=before` — стенд legacy: отсутствие осей `modelEdition`/`revision`/`sourceFieldsHash`
+  ожидаемо, exit 0; если ось вдруг есть — exit 1 (срез не legacy).
+- `--mode=after` — оси обязательны и валидны (`^\d+\.\d+$`, int ≥ 1, 64 hex), `contentHash`
+  обязан быть на верхнем уровне; `publication.contentHash` — дополнительный снимок, не расхождение.
+- Сравниваем ФОРМУ (наличие/валидность/источник `top:`/`pub:`), а не значения между сервисами;
+  значения сравниваются только у одного объекта «до/после» (два JSON в `evidence/`).
+- Коды: 0 — совпало, 1 — расхождение, 2 — не смог посмотреть (by-design пусто/404, нет ключа).
+- Документы замера фиксированы и печатаются id (Command/Query/BCC) — разные id у разных приборов
+  норма, сравнивается форма.
+
 ## Что НЕ проверяют эти тесты
 
 - полнота контракта frontend↔service — openapi-guard / parity @FE;
