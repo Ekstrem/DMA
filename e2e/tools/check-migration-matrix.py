@@ -49,6 +49,17 @@ REAL_URI_CONTEXTS = {
     "apple-health", "catalog", "daily-metrics", "garmin", "journal",
     "portability", "privacy", "somatic-series",
 }
+# отличие «поле не реализовано» (ключа нет) от «поле есть, но null» (@AR 44eb89d5)
+MISSING = object()
+
+
+def show(value):
+    if value is MISSING:
+        return "~"
+    if value is None:
+        return "null"
+    text = str(value)
+    return text if text else '""'
 SHELL_CONTEXTS = {"Messages", "Analytics", "Client", "Partners"}
 DRAFT_CONTEXTS = {"Agents", "Access-Control"}
 SKIPPED_CONTEXTS = {"Board", "Communication"}
@@ -150,24 +161,26 @@ def main():
         version = doc.get("version")
         # ADR-005: version — строка MAJOR.MINOR; легаси-число читается как N.0,
         # revision = прежний числовой version. Аннотации не двигают ни то, ни другое.
-        revision = doc.get("revision")
+        revision = doc.get("revision", MISSING)
         version_shown = str(version) if version is not None else "-"
         if isinstance(version, int):
             version_shown = f"{version}.0 (legacy)"
-            if revision is None:
+            if revision is MISSING:
                 revision = version
-        sf_hash = doc.get("sourceFieldsHash") or ""
-        uri_name = doc.get("uriName") or ""
+        sf_hash = doc.get("sourceFieldsHash", MISSING)
+        uri_name = doc.get("uriName", MISSING)
         endpoints = doc.get("endpoints") or []
-        reason = doc.get("noEndpointsReason") or ""
+        reason = doc.get("noEndpointsReason", MISSING)
+        uri_value = uri_name if isinstance(uri_name, str) else ""
+        reason_value = reason if isinstance(reason, str) else ""
         if status.lower() == "published":
             published += 1
-            if uri_name:
-                if uri_name in REAL_URI_CONTEXTS and len(endpoints) > 0:
+            if uri_value:
+                if uri_value in REAL_URI_CONTEXTS and len(endpoints) > 0:
                     uri_ok += 1
                 else:
-                    problems.append(f"{ctx}: uriName={uri_name!r}, endpoints={len(endpoints)} — не по матрице")
-            elif reason:
+                    problems.append(f"{ctx}: uriName={uri_value!r}, endpoints={len(endpoints)} — не по матрице")
+            elif reason_value:
                 if ctx in SHELL_CONTEXTS:
                     shells_ok += 1
                 else:
@@ -179,8 +192,8 @@ def main():
             if phase == "after" and ctx not in DRAFT_CONTEXTS:
                 problems.append(f"{ctx}: Draft, хотя манифест ждёт Published")
         print(
-            f"{ctx:22} {status:10} {version_shown:>8} {str(revision if revision is not None else '-'):>8}"
-            f" {str(sf_hash)[:8] or '-':10} {uri_name:16} {len(endpoints):>9} {reason[:40]}"
+            f"{ctx:22} {status:10} {version_shown:>8} {show(revision):>8}"
+            f" {show(sf_hash)[:8]:10} {show(uri_name):16} {len(endpoints):>9} {show(reason)[:40]}"
         )
 
     print()
