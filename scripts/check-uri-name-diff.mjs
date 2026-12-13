@@ -1,15 +1,17 @@
-// check-uri-name-diff — живой зонд класса noop-save для ПОЛЕЙ ПРОБЫ Command API:
-// меняет ТОЛЬКО uriName (и только noEndpointsReason) при неизменном canonical и проверяет, применилось ли.
+// check-uri-name-diff — живой зонд класса noop-save для ПОЛЕЙ ПРОБЫ Command API: uriName И noEndpointsReason.
 //
-// Зачем: @AR dba102c3 нашёл в ee13e55, что validation.rs::draft_matches_document строит probe из document
-// с полями draft, но НЕ копирует draft.uri_name и draft.no_endpoints_reason → save, меняющий только их,
-// даёт тот же editable_hash → is_noop_save=true → молча теряется. Это тот же класс, что п.(в) sourceFields
-// в BCC, но мой check:source-fields-diff его НЕ покрывает (проверяет только source_fields) — честная граница.
+// Зачем: @AR dba102c3 нашёл, что validation.rs::draft_matches_document строит probe из document с полями
+// draft, но НЕ копирует draft.uri_name и draft.no_endpoints_reason → save, меняющий только их, даёт тот же
+// editable_hash → is_noop_save=true → правка молча теряется. Тот же класс, что п.(в) sourceFields в BCC;
+// check:source-fields-diff его НЕ покрывает (граница названа честно, @LM 6db20a06).
 //
-// Метод: GET живого Published Command-документа как канонический шаблон контента → Start на СВОЁМ uuid4
-// designId с uriName="probe-uri" → Save с uriName="probe-uri-v2" и ТЕМ ЖЕ контентом → GET.
-// Выход: 0 = правка применяется (uriName изменился); 1 = noop (правка молча потеряна); 2 = зонд не выполнен.
-// Cleanup в finally: проба переводится в Deprecated (DELETE в API нет).
+// ДВА сценария (оба нужны: @AR 4d3ec7d6 ожидает 12 Published, из них 4 — через noEndpointsReason):
+//   A. uriName:  Start(uriName="probe-uri") → Save(uriName="probe-uri-v2", canonical тот же) → GET.
+//   B. noEndpointsReason: Start(endpoints=[], noEndpointsReason="probe: reason one") →
+//      Save(noEndpointsReason="probe: reason two", canonical тот же) → GET.
+//
+// Выход: 0 = оба поля применяются; 1 = хотя бы одно молча потеряно (noop); 2 = зонд не выполнен.
+// Cleanup в finally для КАЖДОЙ созданной пробы (Deprecated; DELETE в API нет).
 // Ключ/адрес — BCC_API_KEY_FILE / LIVE_HOST. В npm test/CI не включать: нужен ключ и сеть.
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -23,18 +25,30 @@ const KEY = fs.readFileSync(KEY_FILE, "utf8").trim();
 const HOST = (process.env.LIVE_HOST || "https://xdiary-vps1.taile0b6ee.ts.net").replace(/\/+$/, "");
 const BASE = `${HOST}/api/v1/command-apis`;
 const H = { Accept: "application/json", "X-Gravitee-Api-Key": KEY, "Content-Type": "application/json" };
-const URL0 = (() => { try { return new URL(BASE).host; } catch { return "(некорректный адрес)"; } })();
-console.log(`uri-name-diff: стенд = ${URL0}`);
+const host = (() => { try { return new URL(BASE).host; } catch { return "(некорректный адрес)"; } })();
+console.log(`uri-name-diff: стенд = ${host}`);
 
-let id = null;
+const created = []; // для cleanup в finally
+const results = [];
 let exitCode = 2;
+
+const cleanup = async (id) => {
+  try {
+    const d = await (await fetch(`${BASE}/${id}`, { headers: H })).json();
+    const res = await fetch(`${BASE}/${id}/deprecate`, { method: "POST", headers: H, body: JSON.stringify({ reason: "probe-field noop probe, self-cleanup", expectedVersion: d?.version }) });
+    console.log(`uri-name-diff: cleanup ${String(id).slice(0, 8)} deprecate ${res.status}${res.ok ? "" : " — ПРОБА ОСТАЛАСЬ"}`);
+  } catch (e) {
+    console.error(`uri-name-diff: cleanup НЕ ВЫПОЛНЕН для ${id} (${e.message})`);
+  }
+};
+
 try {
-  // 1) канонический шаблон из живого Published-документа (гарантирует прохождение валидации Start)
+  // канонический шаблон контента из живого Published-документа (гарантирует прохождение Start)
   const list = await (await fetch(`${BASE}?page=1&pageSize=100`, { headers: H })).json();
   const sample = (list.items || []).find((i) => i.status === "Published");
   if (!sample) throw new Error("нет Published Command-документа — шаблон взять неоткуда");
   const src = await (await fetch(`${BASE}/${sample.commandApiId}`, { headers: H })).json();
-  const content = {
+  const base = {
     contextName: src.contextName,
     apiVersion: src.apiVersion,
     endpoints: src.endpoints ?? [],
@@ -42,41 +56,41 @@ try {
     requestDtos: src.requestDtos ?? [],
     responseDto: src.responseDto,
   };
-  if (!content.responseDto) throw new Error("у шаблона нет responseDto — Start не пройдёт");
+  if (!base.responseDto) throw new Error("у шаблона нет responseDto — Start не пройдёт");
 
-  // 2) Start на своём designId с uriName
-  const s = await fetch(BASE, { method: "POST", headers: H, body: JSON.stringify({ ...content, designId: randomUUID(), uriName: "probe-uri" }) });
-  const sj = await s.json().catch(() => ({}));
-  if (!s.ok) throw new Error(`Start → ${s.status}: ${JSON.stringify(sj).slice(0, 200)}`);
-  id = sj.commandApiId ?? sj.id ?? sj.aggregateId;
-  if (!id) throw new Error("Start OK, но id не найден; ключи: " + Object.keys(sj).join(","));
-  const v0 = sj.version;
-  console.log(`uri-name-diff: Start ${s.status} v${v0} id=${String(id).slice(0, 8)} uriName="probe-uri"`);
+  /** Прогон одного сценария: start с field=from → save field=to (canonical тот же) → GET. */
+  const scenario = async (label, field, from, to, extra = {}) => {
+    const s = await fetch(BASE, { method: "POST", headers: H, body: JSON.stringify({ ...base, ...extra, designId: randomUUID(), [field]: from }) });
+    const sj = await s.json().catch(() => ({}));
+    if (!s.ok) throw new Error(`${label}: Start → ${s.status}: ${JSON.stringify(sj).slice(0, 180)}`);
+    const id = sj.commandApiId ?? sj.id ?? sj.aggregateId;
+    if (!id) throw new Error(`${label}: Start OK, но id не найден; ключи: ${Object.keys(sj).join(",")}`);
+    created.push(id);
+    const r = await fetch(`${BASE}/${id}/draft`, { method: "POST", headers: H, body: JSON.stringify({ ...base, ...extra, expectedVersion: sj.version, [field]: to }) });
+    const rj = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(`${label}: Save → ${r.status}: ${JSON.stringify(rj).slice(0, 180)}`);
+    const g = await (await fetch(`${BASE}/${id}`, { headers: H })).json();
+    const got = g?.[field];
+    const applied = got === to;
+    console.log(`uri-name-diff: [${label}] Start v${sj.version} → Save v${rj.version ?? "?"} | GET ${field}=${JSON.stringify(got)} | ожидалось ${JSON.stringify(to)} → ${applied ? "применено" : "NOOP (потеряно)"}`);
+    results.push({ label, field, applied });
+    return applied;
+  };
 
-  // 3) Save, меняющий ТОЛЬКО uriName (canonical тот же)
-  const r = await fetch(`${BASE}/${id}/draft`, { method: "POST", headers: H, body: JSON.stringify({ ...content, expectedVersion: v0, uriName: "probe-uri-v2" }) });
-  const rj = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(`Save → ${r.status}: ${JSON.stringify(rj).slice(0, 200)}`);
-  const g = await (await fetch(`${BASE}/${id}`, { headers: H })).json();
-  const got = g?.uriName;
-  const applied = got === "probe-uri-v2";
-  console.log(`uri-name-diff: Save ${r.status} v${rj.version ?? "?"} (было v${v0}) | GET uriName=${JSON.stringify(got)} | ожидалось "probe-uri-v2"`);
-  exitCode = applied ? 0 : 1;
-  console.log(applied
-    ? "uri-name-diff: OK — правка uriName применяется (фикс probe на стенде есть)"
-    : "uri-name-diff: NOOP — правка uriName молча потеряна (@AR dba102c3 подтверждён на стенде)");
+  // A. uriName — при неизменном canonical
+  await scenario("uriName", "uriName", "probe-uri", "probe-uri-v2");
+  // B. noEndpointsReason — документ БЕЗ эндпоинтов (канон a41949b: пустота допустима с явной причиной)
+  await scenario("noEndpointsReason", "noEndpointsReason", "probe: reason one", "probe: reason two", { endpoints: [] });
+
+  const allApplied = results.every((r) => r.applied);
+  exitCode = allApplied ? 0 : 1;
+  console.log(allApplied
+    ? "uri-name-diff: OK — оба поля пробы применяются (фикс на стенде есть)"
+    : `uri-name-diff: NOOP — потеряны поля: ${results.filter((r) => !r.applied).map((r) => r.label).join(", ")} (@AR dba102c3 подтверждён на стенде)`);
 } catch (e) {
   console.error(`uri-name-diff: ЗОНД НЕ ВЫПОЛНЕН — ${e.message}`);
   exitCode = 2;
 } finally {
-  if (id) {
-    try {
-      const d = await (await fetch(`${BASE}/${id}`, { headers: H })).json();
-      const res = await fetch(`${BASE}/${id}/deprecate`, { method: "POST", headers: H, body: JSON.stringify({ reason: "uriName noop probe, self-cleanup", expectedVersion: d?.version }) });
-      console.log(`uri-name-diff: cleanup deprecate ${res.status}${res.ok ? "" : ` — ПРОБА ОСТАЛАСЬ, id=${id}`}`);
-    } catch (e) {
-      console.error(`uri-name-diff: cleanup НЕ ВЫПОЛНЕН — проба осталась, id=${id} (${e.message})`);
-    }
-  }
+  for (const id of created) await cleanup(id);
 }
 process.exitCode = exitCode;
