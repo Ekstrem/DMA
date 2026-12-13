@@ -232,10 +232,21 @@ export function groupByProject(items = []) {
         sd.get(kk).push(it);
       }
       const sdKeys = [...sd.keys()].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, "ru")));
-      subgroups = sdKeys.map((k) => ({ key: k || null, title: k || NO_SUBDOMAIN_LABEL, items: sd.get(k) }));
+      subgroups = sdKeys.map((k) => {
+        const subItems = sd.get(k);
+        return { key: k || null, title: k || NO_SUBDOMAIN_LABEL, items: subItems, count: subItems.length, active: activeCountOf(subItems) };
+      });
     }
-    return { key: pk, title, count: list.length, items: list, subgroups };
+    // СЧЁТЧИКИ ГРУППЫ (2026-12-13, @LM 4d7483ec): «Chat 21» при 5 реальных активных контекстах читается как
+    // 21 контекст — это класс «total ≠ контексты» на витрине. Показываем и всего, и активных (не Deprecated):
+    // каждый revise/deprecate/прогон прибора создаёт версию, поэтому total растёт, а активных не прибавляется.
+    return { key: pk, title, count: list.length, active: activeCountOf(list), items: list, subgroups };
   });
+}
+
+/** Активные (не Deprecated) в списке — второй счётчик для подписи группы. */
+function activeCountOf(list) {
+  return (list ?? []).filter((it) => String(it?.status ?? "") !== "Deprecated").length;
 }
 
 /* ── Совместимость: старые имена FE-012 (classification) — только для метки на карточке ── */
