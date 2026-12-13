@@ -16,9 +16,52 @@
  */
 
 import { createCommandEngine, createMockStore, runCommand, CommandError as EngineError, describeCommandError as engineDescribe } from "./command-engine.js";
+import { liveOn, liveJson } from "./live-transport.js";
 
 export { CommandError } from "./command-engine.js";
 export const describeCommandError = engineDescribe;
+
+/**
+ * ЭТАП 2 (перенос транспорта в live) — найден 2026-12-12 при закрытии FE-021: с FE-002 (6102e33)
+ * executeCommand ВСЕГДА шёл в mockEngine — вкладка 1 не умела писать в сервис вообще, а остальные
+ * канвасы (agg-api, cmd-api) уже имели ветку `if (liveOn())`. Кнопка «Сохранить черновик» в live
+ * рисовала версию из мока, и никто не проверял BCC-запись через UI живьём.
+ * Артефакт BCC на краю — `bounded-contexts`; идентификатор в ответе — aggregateId.
+ */
+const ARTIFACT = "bounded-contexts";
+
+function fromLiveBcc(r, bc, designId) {
+  const response = { version: r?.version, status: r?.status, result: r?.result ?? "Success", reasons: r?.reasons ?? [] };
+  const next = {
+    ...bc,
+    _apiId: r?.aggregateId ?? r?.id ?? bc._apiId,
+    _designId: r?.designId ?? designId ?? bc._designId,
+    _apiVersion: r?.version ?? bc._apiVersion,
+    _apiStatus: r?.status ?? bc._apiStatus,
+    _apiResult: response.result,
+    _apiReasons: response.reasons,
+  };
+  return { response, next };
+}
+
+async function liveBccCommand(kind, bc, { designId, reason }) {
+  const doc = bcStateToDocument(bc);
+  const id = bc._apiId;
+  const expectedVersion = bc._apiVersion;
+  if (kind === "start") {
+    if (!designId) throw new EngineError(0, "Нет designId — выберите контекст во вкладке 0");
+    const r = await liveJson(ARTIFACT, "POST", "", { designId, ...doc }, EngineError);
+    return fromLiveBcc(r, bc, designId);
+  }
+  if (!id) throw new EngineError(0, "Документ ещё не создан: сначала Start");
+  if (kind === "save") {
+    const r = await liveJson(ARTIFACT, "POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion, ...doc }, EngineError);
+    return fromLiveBcc(r, bc);
+  }
+  const body = kind === "deprecate" ? { expectedVersion, reason } : { expectedVersion };
+  const r = await liveJson(ARTIFACT, "POST", `/${encodeURIComponent(id)}/${kind}`, body, EngineError);
+  return fromLiveBcc(r, bc);
+}
 
 /* ── Enum maps (3-command-api §4) — без fallback ───────────────── */
 
@@ -130,6 +173,8 @@ export function isWriteEnabled(settings) {
  */
 export async function executeCommand(kind, bc, { designId, writeEnabled = true, reason = "" } = {}) {
   if (kind === "start" && !designId) throw new EngineError(0, "Нет designId — создайте дизайн во вкладке 0");
+  // live — ПЕРВЫМ, как в agg-api/cmd-api: в live-режиме вкладка 1 пишет в сервис, мок остаётся для snapshot.
+  if (liveOn()) return liveBccCommand(kind, bc, { designId, reason });
   const doc = bcStateToDocument(bc);
   const state = {
     ...bc,
