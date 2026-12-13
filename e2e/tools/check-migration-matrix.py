@@ -117,18 +117,18 @@ def main():
     shells_ok = 0
     draft_seen = set()
 
-    header = f"{'контекст':22} {'status':10} {'ver':>4} {'uriName':16} {'endpoints':>9} noEndpointsReason"
+    header = f"{'контекст':22} {'status':10} {'ver':>4} {'sfVer':>5} {'uriName':16} {'endpoints':>9} noEndpointsReason"
     print(header)
     print("-" * len(header))
     for item in dtf_ctx:
         ctx = short_context(item["sourceRef"])
         if ctx in SKIPPED_CONTEXTS:
-            print(f"{ctx:22} {'SKIP':10} {'':>4} {'':16} {0:>9} (нет 03-command-канваса)")
+            print(f"{ctx:22} {'SKIP':10} {'':>4} {'':>5} {'':16} {0:>9} (нет 03-command-канваса)")
             continue
         rows, err = get_json(f"/command-apis/by-design/{item['designId']}", key)
         if err is not None or rows is None:
             unreachable += 1
-            print(f"{ctx:22} {'ERR':10} {'':>4} {'':16} {0:>9} {err}")
+            print(f"{ctx:22} {'ERR':10} {'':>4} {'':>5} {'':16} {0:>9} {err}")
             continue
         if not isinstance(rows, list):
             problems.append(f"{ctx}: by-design вернул не массив ({type(rows).__name__})")
@@ -136,10 +136,13 @@ def main():
         doc = pick_active(rows)
         if doc is None:
             unreachable += 1
-            print(f"{ctx:22} {'нет':10} {'':>4} {'':16} {0:>9} (0..N без активной версии)")
+            print(f"{ctx:22} {'нет':10} {'':>4} {'':>5} {'':16} {0:>9} (0..N без активной версии)")
             continue
         status = str(doc.get("status", "?"))
         version = doc.get("version")
+        # ADR-004 (da2ceab): аннотации двигают ТОЛЬКО ось sourceFieldsVersion,
+        # version/contentHash не меняются. Поле читаем, если сервис его отдаёт.
+        sf_version = doc.get("sourceFieldsVersion")
         uri_name = doc.get("uriName") or ""
         endpoints = doc.get("endpoints") or []
         reason = doc.get("noEndpointsReason") or ""
@@ -161,7 +164,10 @@ def main():
             draft_seen.add(ctx)
             if phase == "after" and ctx not in DRAFT_CONTEXTS:
                 problems.append(f"{ctx}: Draft, хотя манифест ждёт Published")
-        print(f"{ctx:22} {status:10} {str(version):>4} {uri_name:16} {len(endpoints):>9} {reason[:40]}")
+        print(
+            f"{ctx:22} {status:10} {str(version):>4} {str(sf_version if sf_version is not None else '-'):>5}"
+            f" {uri_name:16} {len(endpoints):>9} {reason[:40]}"
+        )
 
     print()
     if unreachable and published == 0 and unreachable >= len(dtf_ctx) - len(SKIPPED_CONTEXTS):
