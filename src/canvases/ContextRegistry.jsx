@@ -66,6 +66,19 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
   const items = state.data?.items ?? [];
   // ДЕМО отдельно от реестра (@LM 6907b9f5): владелец читает «Всего» как число РЕЕСТРА. Демо-набор —
   // не реестровый документ, поэтому в «Всего» он не входит, а показывается отдельной пометкой.
+  // ВЕРСИЯ ЗАГРУЖЕННОГО БАНДЛА (@LM 448adbd9): GitHub Pages не даёт управлять Cache-Control (_headers не
+  // поддерживается, замер: index и ассет — max-age=600), поэтому класс «владелец до 10 минут видит старый
+  // манифест» на Pages не устранить заголовками. Дешёвое лечение — печатать хеш ЗАГРУЖЕННОГО бандла:
+  // «загружен BLOhgbo6 / ожидался ‹новый›» читается одной строкой и снимает спор «кэш или дефект».
+  const buildTag = (() => {
+    try {
+      if (typeof document === "undefined") return "";
+      const src = [...document.querySelectorAll("script[src]")].map((s) => s.src).find((u) => /\/assets\//.test(u)) ?? "";
+      return (src.match(/index-([A-Za-z0-9_-]+)\.js/) ?? [])[1] ?? "";
+    } catch {
+      return "";
+    }
+  })();
   const demoCount = items.filter((it) => it?.demo === true).length;
   const registryItems = items.filter((it) => it?.demo !== true);
   const registryTotal = Math.max((state.data?.total ?? 0) - demoCount, registryItems.length);
@@ -268,6 +281,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
           <div className="mt-2 flex justify-between text-xs text-slate-400">
             <span data-registry-total>Всего: {formatGroupCount(registryTotal, activeTotal, fixtureTotal)}</span>
             {demoCount > 0 && <span data-registry-demo>{`(+ демо вне реестра: ${demoCount})`}</span>}
+            {buildTag && <span data-registry-build>{`сборка: ${buildTag}`}</span>}
             {live && <span>Запись: доступность определяет шлюз (пробный POST)</span>}
           </div>
         )}
