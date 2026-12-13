@@ -26,7 +26,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "measure:registry": "node scripts/measure-registry.mjs",
-    "check:canon-parity": "node scripts/check-canon-parity.mjs"
+    "check:canon-parity": "node scripts/check-canon-parity.mjs",
+    "check:snapshot": "node scripts/check-snapshot-shape.mjs"
   },
   "dependencies": {
     "marked": "^15.0.12",
