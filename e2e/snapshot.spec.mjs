@@ -46,9 +46,9 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
 
   test("метка режима: источник и время снимка (старый «snapshot · дата · N» тоже принимается)", async ({ page }) => {
     await page.goto("/");
-    // @LM b04c6e77: бейдж обязан печатать ИСТОЧНИК и ВРЕМЯ; принимаем обе формы
+    // @LM b04c6e77 / fc7c4e2f: бейдж обязан печатать ИСТОЧНИК и ВРЕМЯ; принимаем три формы
     const label = page.getByText(
-      /(snapshot · \d{4}-\d{2}-\d{2} · \d+)|(снимок от \d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})/,
+      /(snapshot · \d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}Z)? · \d+)|(снимок от \d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})/,
     );
     await expect(label.first()).toBeVisible();
     await expect(page.getByText("preview · live")).toHaveCount(0);
@@ -56,9 +56,9 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
     const maxAge = Number(process.env.E2E_MAX_SNAPSHOT_AGE_H || "0");
     if (maxAge > 0) {
       const text = await label.first().innerText();
-      const m = /снимок от (\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/.exec(text);
+      const m = /(?:снимок от|snapshot ·) (\d{4}-\d{2}-\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(text);
       expect(m, `время снимка не найдено в бейдже: ${text}`).toBeTruthy();
-      const [, date, hh, mm] = m;
+      const [, date, hh = "00", mm = "00"] = m;
       const snapshotAt = new Date(`${date}T${hh}:${mm}:00Z`);
       const ageH = (Date.now() - snapshotAt.getTime()) / 3_600_000;
       expect(ageH, `снимок старше ${maxAge} ч (${text})`).toBeLessThanOrEqual(maxAge);
