@@ -82,10 +82,12 @@ async function scenario(label, field, from, to, extra = {}) {
   const g2 = await json(`${BASE}/${id}`);
   const applied = same(g2.body?.[field], to);
   // КРИТЕРИЙ ADR-005: аннотации не меняют ни version (MAJOR.MINOR у документа), ни revision (ось канона).
-  const versionStable = String(g2.body?.version) === String(version);
+  // ВЕРСИЯ ДОКУМЕНТА = modelVersion (MAJOR.MINOR); поля нет — читаем legacy version с пометкой.
+  const mvOf = (d) => (d?.modelVersion !== undefined ? { v: String(d.modelVersion), field: "modelVersion" } : d?.version !== undefined ? { v: String(d.version), field: "version (legacy)" } : { v: "?", field: "нет" });
+  const versionStable = mvOf(g2.body).v === String(version);
   const revStable = g2.body?.revision === undefined || g2.body?.revision === null ? null : String(g2.body.revision) === String(rev0);
   const revNote = revStable === null ? "revision: НЕ НАБЛЮДАЕМ" : `revision неизменен: ${revStable}`;
-  console.log(`uri-name-diff: [${label}] ${created ? "создан" : "переиспользован"} id=${String(id).slice(0, 8)} | база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | version ${version} → ${g2.body?.version} (неизменна: ${versionStable}) | ${revNote}`);
+  console.log(`uri-name-diff: [${label}] ${created ? "создан" : "переиспользован"} id=${String(id).slice(0, 8)} | база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | modelVersion ${version} → ${mvOf(g2.body).v} (неизменна: ${versionStable}; поле: ${mvOf(g2.body).field}) | ${revNote}`);
   return { label, applied, baselineOk, versionStable, revStable };
 }
 

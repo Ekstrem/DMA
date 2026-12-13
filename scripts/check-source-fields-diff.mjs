@@ -76,7 +76,10 @@ async function main() {
     // КРИТЕРИЙ ADR-005 (канон 2026-12-13): правка ТОЛЬКО аннотации → аннотация применяется (readback),
     // version НЕ меняется (у документа это MAJOR.MINOR), revision НЕ меняется (revision — ось сохранений
     // КАНОНА), total реестра НЕ растёт. «v2+» окончательно отменён: версия больше не доказательство.
-    const normVersion = (v) => (v === undefined || v === null ? "?" : String(v)); // легаси: 1 → 1.0 читается как есть
+    // ВЕРСИЯ ДОКУМЕНТА = modelVersion (MAJOR.MINOR). EDM-агрегат имеет свой Version (timestamp) — это ДРУГАЯ
+    // сущность, её в документах не читаем. Пока рантайм отдаёт legacy `version`, берём его с явной пометкой.
+    const mvOf = (d) => (d?.modelVersion !== undefined && d?.modelVersion !== null ? { v: String(d.modelVersion), field: "modelVersion" } : d?.version !== undefined && d?.version !== null ? { v: String(d.version), field: "version (legacy)" } : { v: "?", field: "нет" });
+    const normVersion = (v) => (v === undefined || v === null ? "?" : String(v));
     const revOf = (d) => (d?.revision !== undefined && d?.revision !== null ? Number(d.revision) : null); // легаси: поля нет
     const totalRows = async () => {
       const f = await json(`${BASE}?page=1&pageSize=100`);
@@ -93,7 +96,8 @@ async function main() {
       return items.length; // считаем ФАКТИЧЕСКИ прочитанное, а не заявленное total (§13)
     };
     const before = await json(`${BASE}/${id}`);
-    const vBefore = normVersion(before.body?.version);
+    const mvB = mvOf(before.body);
+    const vBefore = normVersion(mvB.v);
     const revBefore = revOf(before.body);
     const sfHashOf = (d) => (typeof d?.sourceFieldsHash === "string" && d.sourceFieldsHash ? d.sourceFieldsHash : null);
     const hashBefore = sfHashOf(before.body);
@@ -111,7 +115,8 @@ async function main() {
     const s2 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...body, sourceFields: { project: "DTF", ...MARK }, expectedVersion: s1.body.version ?? version }) });
     const g2 = await json(`${BASE}/${id}`);
     const applied = g2.body?.sourceFields?.project === "DTF";
-    const vAfter = normVersion(g2.body?.version);
+    const mvA = mvOf(g2.body);
+    const vAfter = normVersion(mvA.v);
     const revAfter = revOf(g2.body);
     const hashAfter = sfHashOf(g2.body);
     // НЕГАТИВНЫЙ СЛУЧАЙ (ADR-005 §4): повторное сохранение ТЕХ ЖЕ аннотаций не должно менять sourceFieldsHash.
@@ -132,7 +137,7 @@ async function main() {
     const hashNote = hashChanged === null
       ? "sourceFieldsHash: НЕ НАБЛЮДАЕМ (поля нет в DTO)"
       : `sourceFieldsHash изменился: ${hashChanged} | повтор не меняет: ${hashNoOpOnRepeat}`;
-    console.log(`source-fields-diff: база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | project=${JSON.stringify(g2.body?.sourceFields?.project)} | version ${vBefore} → ${vAfter} (неизменна: ${versionSame}) | ${revisionNote} | ${hashNote} | total ${rowsBefore} → ${rowsAfter} (не вырос: ${totalSame})`);
+    console.log(`source-fields-diff: база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | project=${JSON.stringify(g2.body?.sourceFields?.project)} | modelVersion ${vBefore} → ${vAfter} (неизменна: ${versionSame}; поле: ${mvA.field}) | ${revisionNote} | ${hashNote} | total ${rowsBefore} → ${rowsAfter} (не вырос: ${totalSame})`);
 
     const hashOk = hashChanged !== false && hashNoOpOnRepeat !== false; // «не наблюдаем» не считается провалом, но печатается
     if (applied && versionSame && revisionSame !== false && totalSame && hashOk) {
