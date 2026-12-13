@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Section } from "../components";
 import { listCanvases, isLiveMode } from "../lib/registry-api";
 import { SNAPSHOT_META, SNAPSHOT_STALE } from "../lib/snapshot-api";
-import { registryModeLabel, groupByProject, classificationLabelOf, staleLabel, staleHint } from "../lib/registry-flow";
+import { registryModeLabel, groupByProject, classificationLabelOf, staleLabel, staleHint, formatGroupCount } from "../lib/registry-flow";
 import RegistrySettings from "./RegistrySettings";
 
 /**
@@ -195,7 +195,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
                         <span className="inline-block w-4 text-slate-400 text-xs" aria-hidden="true">{projectOpen ? "▾" : "▸"}</span>
                       )}
                       <span className="text-xs font-semibold text-slate-600">{g.title}</span>
-                      <span className="ml-2 text-xs text-slate-400" data-group-count={g.title}>{g.count} (активных {g.active ?? g.count})</span>
+                      <span className="ml-2 text-xs text-slate-400" data-group-count={g.title}>{formatGroupCount(g.count, g.active)}</span>
                     </td>
                   </tr>
                   {(g.subgroups ?? [{ key: null, title: null, items: g.items }]).map((sg) => {
@@ -213,7 +213,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
                           <td colSpan={5} className="px-3 py-1 pl-7">
                             <span className="inline-block w-4 text-slate-400 text-xs" aria-hidden="true">{subOpen ? "▾" : "▸"}</span>
                             <span className="text-xs font-medium text-slate-500">{sg.title}</span>
-                            <span className="ml-2 text-xs text-slate-400">{sg.count ?? sg.items.length} (активных {sg.active ?? sg.items.length})</span>
+                            <span className="ml-2 text-xs text-slate-400">{formatGroupCount(sg.count ?? sg.items.length, sg.active ?? sg.items.length)}</span>
                           </td>
                         </tr>
                       )}
@@ -259,7 +259,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
 
         {state.status === "ready" && (
           <div className="mt-2 flex justify-between text-xs text-slate-400">
-            <span data-registry-total>Всего: {total} (активных {activeTotal})</span>
+            <span data-registry-total>Всего: {formatGroupCount(total, activeTotal)}</span>
             {live && <span>Запись: доступность определяет шлюз (пробный POST)</span>}
           </div>
         )}
