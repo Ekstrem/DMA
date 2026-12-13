@@ -227,7 +227,14 @@ export async function listCanvases(params = {}) {
     const v = it?.[k];
     return typeof v === "string" ? v : v === null ? null : undefined;
   };
-  const detailOf = async (it) => (fromList(it, "project") !== undefined && fromList(it, "subdomain") !== undefined ? null : getJson(`/${encodeURIComponent(it.id)}`).catch(() => null));
+  // ДОЧТЕНИЕ detail: (1) если список не отдал project/subdomain; (2) для probe-подобных ИМЁН — чтобы увидеть
+  // метку sourceFields["probe.reuse"] и показать объявленные фикстуры отдельно в подписи (@AR ced25c7d).
+  // Второе условие дёшево: проб единицы, а без него фикстуры считались бы продуктами.
+  const PROBE_LIKE = /probe/i;
+  const detailOf = async (it) =>
+    fromList(it, "project") !== undefined && fromList(it, "subdomain") !== undefined && !PROBE_LIKE.test(String(it.name ?? it.contextName ?? ""))
+      ? null
+      : getJson(`/${encodeURIComponent(it.id)}`).catch(() => null);
   const details = await Promise.all(items.map(detailOf));
   const detailCount = details.filter((d) => d !== null).length;
   if (typeof window !== "undefined") {
@@ -252,6 +259,11 @@ export async function listCanvases(params = {}) {
         ...it,
         ...(project !== undefined ? { project } : {}),
         ...(subdomain !== undefined ? { subdomain } : {}),
+        // метка данных для витрины (@AR ced25c7d): без неё объявленные reuse-фикстуры приборов
+        // неотличимы от продуктов, и «активных N» читается как «N продуктов».
+        ...(details[i]?.sourceFields && typeof details[i].sourceFields === "object" && !Array.isArray(details[i].sourceFields)
+          ? { _sourceFields: { ...details[i].sourceFields } }
+          : {}),
       };
     }),
   };
