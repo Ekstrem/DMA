@@ -15,7 +15,7 @@ if (!fs.existsSync(KEY_FILE)) { console.error("fixture-versions: нет файл
 else {
   const KEY = fs.readFileSync(KEY_FILE, "utf8").trim();
   const H = { Accept: "application/json", "X-Gravitee-Api-Key": KEY };
-  const BASE = `${(process.env.LIVE_HOST || "https://xdiary-vps1.taile0b6ee.ts.net").replace(/\/+$/, "")}/api/v1/command-apis`;
+  const BASE = `${(() => { const h = (process.env.LIVE_HOST || ""); if (!h) { console.error("НЕ ПРОВЕРЕНО: LIVE_HOST не задан — прод не дефолт"); process.exit(2); } return h.replace(/\/+$/, ""); })()}/api/v1/command-apis`;
   // designId фикстур считаются ТОЙ ЖЕ формулой, что в зонде: sha1(`${TOOL}:${seed}`) → uuid.
   // Хардкод запрещён: разойдётся при смене seed — и прибор начнёт «не находить» собственные фикстуры.
   const TOOL = "check-uri-name-diff";
