@@ -13,6 +13,7 @@
     "check:list-item-contract": "node scripts/check-list-item-contract.mjs",
     "check:source-fields-diff": "node scripts/check-source-fields-diff.mjs",
     "check:uri-name-diff": "node scripts/check-uri-name-diff.mjs",
+    "check:ui-smoke": "node scripts/check-ui-smoke.mjs",
     "verify:command-matrix": "node scripts/verify-command-matrix.mjs",
     "audit:probes": "node scripts/audit-probes.mjs",
     "preflight": "node scripts/preflight.mjs",
