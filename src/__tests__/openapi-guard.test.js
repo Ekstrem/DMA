@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { detailResponseSchema } from "../lib/openapi-contract.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -171,18 +172,14 @@ describe.skipIf(available.length === 0)("ADR-005: apiVersion — идентич�
       }
     });
 
-    it(`${k}: Detail-ответ содержит modelEdition (MAJOR.MINOR) и revision (integer), поля version нет`, () => {
+    it(`${k}: Detail-ответ требует modelEdition (MAJOR.MINOR) и revision (integer), поля version нет`, () => {
       const o = load(k);
-      // detail-схема — та, что объявляет modelEdition; берём её по имени из ответа GET /{id}
-      const detail = Object.entries(o.components.schemas).find(([, s]) => s.properties && "modelEdition" in s.properties);
-      expect(detail, `${k}: в схемах нет ответа с modelEdition (ADR-005 не реализован)`).toBeTruthy();
-      const s = detail[1];
-      // apiVersion required у всех; modelEdition/revision объявлены в схеме — их обязательность
-      // различается между сервисами (Command — required, Query — только properties): это вопрос к @AR,
-      // в guard фиксируем ФАКТ объявления и типы, а не навязываем клиенту чужую норму.
-      expect(s.required || []).toContain("apiVersion");
-      expect(s.properties, "modelEdition объявлен в ответе").toHaveProperty("modelEdition");
-      expect(s.properties, "revision объявлен в ответе").toHaveProperty("revision");
+      // ВАЖНО: detail-ответ часто собран как allOf[базовая схема, {required: [...]}], поэтому смотреть
+      // надо СОБРАННУЮ схему, иначе видно required только базовой части (мой прежний неверный вывод).
+      const s = detailResponseSchema(o);
+      expect(s, `${k}: нет GET detail-пути или схемы ответа`).toBeTruthy();
+      expect(s.required, `${k}: detail должен ТРЕБОВАТЬ обе оси (ADR-005 §6)`).toEqual(expect.arrayContaining(["modelEdition", "revision"]));
+      expect(s.properties, "modelEdition объявлен").toHaveProperty("modelEdition");
       expect(s.properties.modelEdition.type, "modelEdition — строка MAJOR.MINOR").toBe("string");
       expect(JSON.stringify(s.properties.modelEdition), "шаблон ^\\d+\\.\\d+$").toMatch(/\^\\\\d\+\\\\\.\\\\d\+/);
       expect(s.properties.revision.type, "revision — integer (ось конкурентности)").toBe("integer");
