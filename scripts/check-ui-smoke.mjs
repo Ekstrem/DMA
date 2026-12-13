@@ -78,10 +78,15 @@ if (KEY) {
   await send("Page.navigate", { url: APP });
   await sleep(3500);
 }
-// выбрать первый контекст, чтобы вкладки 1–5 получили designId
-await ev(`(() => { const e=document.querySelector("[data-registry-project]"); if(e&&e.dataset.open==="false") e.click(); return 0; })()`);
-await sleep(700);
-const picked = await ev(`(() => { const b=[...document.querySelectorAll("tbody tr")].map(r=>[...r.querySelectorAll("button")].find(x=>/Выбрать/.test(x.textContent))).find(Boolean); if(b){b.click(); return true;} return false; })()`);
+// Счётчик «Всего: N» читаем ДО выбора контекста: после клика «Выбрать» приложение уходит на вкладку
+// канваса, и реестр со счётчиком исчезает с экрана (поймано на себе: проверка давала ложный красный на dev).
+const registryTotal = await ev(`(document.body.innerText.match(/Всего:\\s*\\d+/)||[])[0] || null`);
+// выбрать первый контекст, чтобы вкладки 1–5 получили designId.
+// Раскрываем ВСЕ группы (на живом сайте реестр может быть свёрнут целиком), затем берём первую кнопку
+// «Выбрать» в документе — иначе проверка шла бы на демо-данных, а не на живом документе.
+await ev(`(() => { [...document.querySelectorAll("[data-registry-project]")].forEach(e=>{ if(e.dataset.open==="false") e.click(); }); return 0; })()`);
+await sleep(1200);
+const picked = await ev(`(() => { const b=[...document.querySelectorAll("button")].find(x=>/Выбрать/.test(x.textContent)); if(b){b.click(); return true;} return false; })()`);
 await sleep(2500);
 
 const rows = [];
@@ -107,6 +112,17 @@ console.log(pad("вкладка", 16) + pad("открылась", 11) + pad("п�
 for (const r of rows) console.log(pad(r.tab, 16) + pad(r.clicked ? "да" : "НЕТ", 11) + pad(r.inputs, 7) + pad(r.narrow.length, 12) + r.errors.length);
 
 let problems = 0;
+// КАЛИБРОВКА 2026-12-13 (ложный зелёный на живом сайте): смоук сообщал «OK», хотя реестр был ПУСТ —
+// с origin GitHub Pages запросы к стенду блокируются CORS (allow-origin = только 127.0.0.1:5180), и данные
+// не загружались. Прибор обязан проверять, что ДАННЫЕ ПРИШЛИ, а не только что вкладки открылись.
+if (KEY && !picked) {
+  console.log("  ✗ контекст не выбран: реестр пуст или недоступен — вкладки 1–5 проверялись без живого документа");
+  problems += 1;
+}
+if (KEY && !registryTotal) {
+  console.log("  ✗ нет счётчика «Всего: N» — живые данные не загрузились (проверь CORS/origin стенда)");
+  problems += 1;
+}
 for (const r of rows) {
   if (!r.clicked) { console.log(`  ✗ вкладка не открылась: ${r.tab}`); problems += 1; }
   if (r.narrow.length) { console.log(`  ✗ схлопнутые поля на «${r.tab}»: ${r.narrow.map((n) => `${n.ph}=${n.w}px`).join(", ")}`); problems += 1; }
