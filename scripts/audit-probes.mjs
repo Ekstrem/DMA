@@ -14,7 +14,8 @@ import fs from "node:fs";
 const KEY_FILE = (process.env.BCC_API_KEY_FILE || "C:/Users/About/Documents/DTF/secrets/bcc-preview-apikey.txt").trim();
 if (!fs.existsSync(KEY_FILE)) { console.error("audit-probes: нет файла ключа"); process.exit(2); }
 const KEY = fs.readFileSync(KEY_FILE, "utf8").trim();
-const HOST = (process.env.LIVE_HOST || "https://xdiary-vps1.taile0b6ee.ts.net").replace(/\/+$/, "");
+import { resolveHost, failTarget } from "./lib/target.mjs";
+const HOST = (() => { try { return resolveHost("LIVE_HOST"); } catch (e) { failTarget(e); } })();;
 const H = { Accept: "application/json", "X-Gravitee-Api-Key": KEY };
 const PROBE = /probe|FE-?00\d|\btmp\b|noop-probe|canonical probe|cleanup|диагност/i;
 

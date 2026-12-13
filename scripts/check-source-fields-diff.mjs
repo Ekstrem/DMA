@@ -13,7 +13,8 @@ import fs from "node:fs";
 import { createHash } from "node:crypto";
 
 const KEY_FILE = (process.env.BCC_API_KEY_FILE || "C:/Users/About/Documents/DTF/secrets/bcc-preview-apikey.txt").trim();
-const BASE = (process.env.BCC_BASE_URL || "https://xdiary-vps1.taile0b6ee.ts.net/api/v1/bounded-contexts").trim().replace(/\/+$/, "");
+import { resolveBase, failTarget } from "./lib/target.mjs";
+const BASE = (() => { try { return resolveBase("BCC_BASE_URL"); } catch (e) { failTarget(e); } })();;
 const HOST = (() => { try { return new URL(BASE).host; } catch { return "(некорректный адрес)"; } })();
 const H = { Accept: "application/json", "X-Gravitee-Api-Key": fs.existsSync(KEY_FILE) ? fs.readFileSync(KEY_FILE, "utf8").trim() : "", "Content-Type": "application/json" };
 const TOOL = "check-source-fields-diff";

@@ -7,7 +7,8 @@
 import fs from "node:fs";
 
 const KEY_FILE = (process.env.BCC_API_KEY_FILE || "C:/Users/About/Documents/DTF/secrets/bcc-preview-apikey.txt").trim();
-const HOST = (process.env.LIVE_HOST || "https://xdiary-vps1.taile0b6ee.ts.net").replace(/\/+$/, "");
+import { resolveHost, failTarget } from "./lib/target.mjs";
+const HOST = (() => { try { return resolveHost("LIVE_HOST"); } catch (e) { failTarget(e); } })();;
 const ARTIFACTS = [
   { name: "bcc", path: "bounded-contexts", idKey: "id", nameKeys: ["name"], groupKey: "project" },
   { name: "cmd", path: "command-apis", idKey: "commandApiId", nameKeys: ["contextName"], groupKey: "contextName" },

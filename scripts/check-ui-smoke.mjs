@@ -16,7 +16,8 @@
 import fs from "node:fs";
 
 const APP = process.env.APP_URL || "http://127.0.0.1:5180/DMA/";
-const HOST = (process.env.LIVE_HOST || "https://xdiary-vps1.taile0b6ee.ts.net").replace(/\/+$/, "");
+import { resolveHost, failTarget } from "./lib/target.mjs";
+const HOST = (() => { try { return resolveHost("LIVE_HOST"); } catch (e) { failTarget(e); } })();;
 const KEY_FILE = process.env.BCC_API_KEY_FILE || "C:/Users/About/Documents/DTF/secrets/bcc-preview-apikey.txt";
 const KEY = fs.existsSync(KEY_FILE) ? fs.readFileSync(KEY_FILE, "utf8").trim() : "";
 const MIN_FIELD_WIDTH = 40; // уже — поле непригодно (18px ловилось бы)

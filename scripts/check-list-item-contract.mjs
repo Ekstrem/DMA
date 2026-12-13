@@ -19,7 +19,8 @@
 // хост (без ключа), чтобы по логу было видно, ГДЕ проверено.
 import fs from "node:fs";
 
-const DEFAULT_URL = "https://xdiary-vps1.taile0b6ee.ts.net/api/v1/bounded-contexts";
+const DEFAULT_URL = (process.env.BCC_BASE_URL || "")
+if (!DEFAULT_URL) { console.error("НЕ ПРОВЕРЕНО: DEFAULT_URL не задан — адрес берётся только из окружения (прод не дефолт)"); process.exit(2); }
 const KEY_FILE = (process.env.BCC_API_KEY_FILE || "C:/Users/About/Documents/DTF/secrets/bcc-preview-apikey.txt").trim();
 const BASE = (process.env.BCC_BASE_URL || DEFAULT_URL).trim().replace(/\/+$/, "");
 const URL_ = `${BASE}${BASE.includes("?") ? "&" : "?"}page=1&pageSize=50`;
