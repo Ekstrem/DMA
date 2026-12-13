@@ -287,26 +287,31 @@ def main():
     print(dhead)
     print("-" * len(dhead))
     axis_seen = {n: [] for n in axis_names}
+    forms = {}  # service -> axis -> (value, source) ; source = 'top' | 'pub' | None
     for service, (doc, err) in detail_checked.items():
         if err is not None or doc is None:
             print(f"{service:10} (detail недоступен: {err})")
             continue
         cells = []
+        forms[service] = {}
         for name in axis_names:
             value = doc.get(name, MISSING)
-            nested = False
+            source = "top" if value is not MISSING else None
             if name == "contentHash" and value is MISSING:
                 pub = doc.get("publication")
-                if isinstance(pub, dict):
+                if isinstance(pub, dict) and pub.get("contentHash", MISSING) is not MISSING:
                     value = pub.get("contentHash", MISSING)  # Command: хеш внутри publication
-                    nested = value is not MISSING
+                    source = "pub"
             if name == "sourceFields" and value is not MISSING:
                 value = "есть" if value else '""'  # содержимое не печатаем (объём), только факт
             if value is not MISSING:
                 axis_seen[name].append(service)
+            forms[service][name] = (value, source)
             text = show(value)
-            if nested:
+            if source == "pub":
                 text = "pub:" + text  # видно, что поле не верхним уровнем
+            elif source == "top" and name in ("contentHash", "sourceFieldsHash"):
+                text = "top:" + text
             cells.append(f"{text[:16]:>16}")
         print(f"{service:10} " + " ".join(cells))
         if service == "Query":
@@ -324,16 +329,33 @@ def main():
         "sourceFields: «есть» = непустой, \"\" = пустой"
     )
 
-    # контроль в обе стороны (@AR bc634752): после выкатки обе оси обязаны быть в обоих сервисах
+    # Критерий @AR 0c04de9b: сравниваем ФОРМУ (наличие, валидность, источник), а не значения.
+    # Значения между сервисами/контекстами не сравниваем никогда (разные документы — разные данные).
+    REQUIRED_AFTER = ("modelEdition", "revision", "sourceFieldsHash")
+    HASH_RE = re.compile(r"^[a-f0-9]{64}$")
+
+    def form_of(service, name):
+        return forms.get(service, {}).get(name, (MISSING, None))
+
     if phase == "after":
-        for name in ("modelEdition", "revision"):
-            present = axis_seen[name]
-            missing = [s for s in ("Command", "Query") if s not in present]
-            if missing:
-                problems.append(f"detail {name}: есть у {present or ['—']}, НЕТ у {missing} — расхождение по сервисам")
-        me_value = locals().get("command_axis")
-        if isinstance(me_value, str) and not re.fullmatch(r"\d+\.\d+", me_value):
-            problems.append(f"Command modelEdition={me_value!r} — не MAJOR.MINOR")
+        for name in REQUIRED_AFTER:
+            for service in ("Command", "Query"):
+                value, _source = form_of(service, name)
+                if value is MISSING:
+                    problems.append(f"форма: {service}.{name} отсутствует — ось обязана быть")
+                elif name == "modelEdition" and not (isinstance(value, str) and re.fullmatch(r"\d+\.\d+", value)):
+                    problems.append(f"форма: {service}.modelEdition={value!r} — не MAJOR.MINOR")
+                elif name == "revision" and not (isinstance(value, int) and value >= 1):
+                    problems.append(f"форма: {service}.revision={value!r} — не int >= 1")
+                elif name == "sourceFieldsHash" and not (isinstance(value, str) and HASH_RE.match(value)):
+                    problems.append(f"форма: {service}.sourceFieldsHash={value!r} — не 64 hex")
+        # источник одного и того же поля обязан совпадать: top vs pub — это разные контракты
+        for name in ("contentHash", "sourceFieldsHash", "modelEdition", "revision"):
+            sources = {s: form_of(s, name)[1] for s in ("Command", "Query")}
+            if len({v for v in sources.values() if v}) > 1:
+                problems.append(f"форма: источник {name} различается по сервисам: {sources}")
+            if name in ("contentHash",) and any(v is None for v in sources.values()):
+                problems.append(f"форма: {name} отсутствует у {[s for s, v in sources.items() if v is None]}")
     elif phase == "before":
         for service in ("Command", "Query"):
             if service in axis_seen.get("modelEdition", []):
