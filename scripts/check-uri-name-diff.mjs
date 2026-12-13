@@ -66,6 +66,8 @@ async function scenario(label, field, from, to, extra = {}) {
   const designId = stableDesignId(label);
   const content = { contextName: "probe: uriName diff", apiVersion: API_VERSION, endpoints: [], busEvents: [], requestDtos: [], responseDto: { aggregateId: "Guid", version: "long", result: "Success", reasons: "string[]", isSuccess: true }, sourceFields: { ...MARK }, ...extra };
   const { id, version, created } = await ensureDoc(designId, content);
+  const doc0 = await json(`${BASE}/${id}`);
+  const rev0 = doc0.body?.revision ?? null; // легаси: поля нет — тогда «не наблюдаем»
   const withMark = (v) => (field === "sourceFields" ? { ...(v ?? {}), ...MARK } : { ...MARK });
   const same = (got, want) => (typeof want === "string" ? got === want : Boolean(got) && Object.entries(want).every(([k, v]) => JSON.stringify(got?.[k] ?? null) === JSON.stringify(v)));
 
@@ -79,8 +81,12 @@ async function scenario(label, field, from, to, extra = {}) {
   const s2 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...content, expectedVersion: s1.body.version ?? version, [field]: to, sourceFields: withMark(to) }) });
   const g2 = await json(`${BASE}/${id}`);
   const applied = same(g2.body?.[field], to);
-  console.log(`uri-name-diff: [${label}] ${created ? "создан" : "переиспользован"} id=${String(id).slice(0, 8)} | база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"}`);
-  return { label, applied, baselineOk };
+  // КРИТЕРИЙ ADR-005: аннотации не меняют ни version (MAJOR.MINOR у документа), ни revision (ось канона).
+  const versionStable = String(g2.body?.version) === String(version);
+  const revStable = g2.body?.revision === undefined || g2.body?.revision === null ? null : String(g2.body.revision) === String(rev0);
+  const revNote = revStable === null ? "revision: НЕ НАБЛЮДАЕМ" : `revision неизменен: ${revStable}`;
+  console.log(`uri-name-diff: [${label}] ${created ? "создан" : "переиспользован"} id=${String(id).slice(0, 8)} | база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | version ${version} → ${g2.body?.version} (неизменна: ${versionStable}) | ${revNote}`);
+  return { label, applied, baselineOk, versionStable, revStable };
 }
 
 async function main() {

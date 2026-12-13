@@ -73,21 +73,60 @@ async function main() {
       console.log(`source-fields-diff: создан id=${String(id).slice(0, 8)} v${version}`);
     }
 
+    // КРИТЕРИЙ ADR-005 (канон 2026-12-13): правка ТОЛЬКО аннотации → аннотация применяется (readback),
+    // version НЕ меняется (у документа это MAJOR.MINOR), revision НЕ меняется (revision — ось сохранений
+    // КАНОНА), total реестра НЕ растёт. «v2+» окончательно отменён: версия больше не доказательство.
+    const normVersion = (v) => (v === undefined || v === null ? "?" : String(v)); // легаси: 1 → 1.0 читается как есть
+    const revOf = (d) => (d?.revision !== undefined && d?.revision !== null ? Number(d.revision) : null); // легаси: поля нет
+    const totalRows = async () => {
+      const f = await json(`${BASE}?page=1&pageSize=100`);
+      const total = Number(f.body.total ?? 0);
+      let items = Array.isArray(f.body.items) ? f.body.items : [];
+      let page = 1;
+      while (items.length < total && page < 50) {
+        page += 1;
+        const r = await json(`${BASE}?page=${page}&pageSize=100`);
+        const chunk = r.body.items || [];
+        if (!chunk.length) break;
+        items = items.concat(chunk);
+      }
+      return items.length; // считаем ФАКТИЧЕСКИ прочитанное, а не заявленное total (§13)
+    };
+    const before = await json(`${BASE}/${id}`);
+    const vBefore = normVersion(before.body?.version);
+    const revBefore = revOf(before.body);
+    const rowsBefore = await totalRows();
+
     // 1) база: project=Chat (без неё сравнение цели бессмысленно — могло остаться с прошлого прогона)
     const s1 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...body, sourceFields: { project: "Chat", ...MARK }, expectedVersion: version }) });
     if (!s1.ok) throw new Error(`Save(база) → ${s1.status}: ${JSON.stringify(s1.body).slice(0, 140)}`);
     const g1 = await json(`${BASE}/${id}`);
     const baselineOk = g1.body?.sourceFields?.project === "Chat";
 
-    // 2) цель: project=DTF, canonical не меняем
+    // 2) цель: project=DTF, канон НЕ меняем
     const s2 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...body, sourceFields: { project: "DTF", ...MARK }, expectedVersion: s1.body.version ?? version }) });
     const g2 = await json(`${BASE}/${id}`);
     const applied = g2.body?.sourceFields?.project === "DTF";
-    console.log(`source-fields-diff: база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | GET project=${JSON.stringify(g2.body?.sourceFields?.project)} v${g2.body?.version}`);
-    if (applied) { console.log("source-fields-diff: OK — правка sourceFields применяется (п.в на стенде)"); return 0; }
+    const vAfter = normVersion(g2.body?.version);
+    const revAfter = revOf(g2.body);
+    const rowsAfter = await totalRows();
+
+    const versionSame = vAfter === vBefore;
+    const revisionSame = revBefore === null || revAfter === null ? null : revAfter === revBefore; // null = поля ещё нет в DTO
+    const totalSame = rowsAfter === rowsBefore;
+    const revisionNote = revisionSame === null ? "revision: НЕ НАБЛЮДАЕМ (поля нет в DTO)" : `revision ${revBefore} → ${revAfter} (неизменен: ${revisionSame})`;
+    console.log(`source-fields-diff: база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | project=${JSON.stringify(g2.body?.sourceFields?.project)} | version ${vBefore} → ${vAfter} (неизменна: ${versionSame}) | ${revisionNote} | total ${rowsBefore} → ${rowsAfter} (не вырос: ${totalSame})`);
+
+    if (applied && versionSame && revisionSame !== false && totalSame) {
+      console.log("source-fields-diff: OK — аннотация применена при НЕИЗМЕННЫХ version и revision, total не вырос (ADR-005)");
+      return 0;
+    }
+    if (applied && !versionSame) return console.log(`source-fields-diff: НАРУШЕНИЕ — аннотация применена, но version изменилась ${vBefore} → ${vAfter} (ADR-005: аннотации версию не меняют)`), 1;
+    if (applied && revisionSame === false) return console.log(`source-fields-diff: НАРУШЕНИЕ — аннотация применена, но revision изменился ${revBefore} → ${revAfter} (ADR-005: revision — ось канона)`), 1;
+    if (applied && !totalSame) return console.log(`source-fields-diff: НАРУШЕНИЕ — total вырос ${rowsBefore} → ${rowsAfter}`), 1;
     console.log(baselineOk
       ? "source-fields-diff: NOOP — цель не применилась (правка молча потеряна)"
-      : "source-fields-diff: NOOP — не применилась даже БАЗА (save-only diff съедается noop до фикса @MRD)");
+      : "source-fields-diff: NOOP — не применилась даже БАЗА (правка sourceFields съедается)");
     return 1;
   } catch (e) {
     console.error(`source-fields-diff: ЗОНД НЕ ВЫПОЛНЕН — ${e.message}`);
