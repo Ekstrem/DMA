@@ -20,6 +20,24 @@ const EXPECT_PUBLISHED = Number(process.env.EXPECT_PUBLISHED ?? 12);
 const EXPECT_DRAFT = Number(process.env.EXPECT_DRAFT ?? 0);
 const MANIFEST_DRAFT = ["Agents", "Access-Control", "Access Control"];
 
+// ТОЧНЫЕ ОЖИДАНИЯ ИЗ ДАННЫХ, а не из имён (2026-12-13): identity-map (@DO подсказал путь, @AR использует его
+// же в verify_matrix.py) даёт пары sourceRef→designId, поэтому «мигрированные контексты» определяются по
+// designId, а не эвристикой по имени документа. Без карты — прежняя эвристика с явной пометкой в выводе.
+const IDENTITY_MAP = process.env.IDENTITY_MAP_JSON || "C:/Users/About/Documents/DTF/DigiTFactory.AggregateDesignCanvas/canon/migration/identity-map.json";
+let identity = null;
+if (fs.existsSync(IDENTITY_MAP)) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(IDENTITY_MAP, "utf8"));
+    const rows = raw.identities ?? [];
+    identity = new Map(rows.map((r) => [String(r.designId), String(r.sourceRef ?? "").split("/").pop() || String(r.aggregateKey ?? "")]));
+    console.log(`command-matrix: identity-map загружен — ${identity.size} контекстов (${IDENTITY_MAP.split("/").pop()})`);
+  } catch (e) {
+    console.log(`command-matrix: identity-map не прочитан (${e.message}) — работаю на эвристике по именам`);
+  }
+} else {
+  console.log("command-matrix: identity-map не найден — работаю на эвристике по именам (это менее точно)");
+}
+
 const host = (() => { try { return new URL(BASE).host; } catch { return "(?)"; } })();
 console.log(`command-matrix: стенд = ${host} | ожидание @AR: ${EXPECT_PUBLISHED} Published / ${EXPECT_DRAFT} Draft среди мигрированных`);
 
@@ -54,6 +72,8 @@ const items = (list.items || []).filter((i) => i.status !== "Deprecated");
 const docs = [];
 for (const m of items) {
   const d = await (await fetch(`${BASE}/${m.commandApiId}`, { headers: H })).json();
+  const inMap = identity ? identity.has(String(m.designId)) : null;
+  const mapName = inMap ? identity.get(String(m.designId)) : null;
   docs.push({
     name: m.contextName,
     status: d.status,
@@ -61,10 +81,14 @@ for (const m of items) {
     uriName: d.uriName ?? null,
     reason: d.noEndpointsReason ?? null,
     endpoints: (d.endpoints || []).length,
-    byManifest: MANIFEST_DRAFT.some((x) => String(m.contextName).includes(x)),
+    // КАТЕГОРИЯ: (a) мигрированный контекст (designId есть в identity-map, не манифест), (b) манифест-Draft,
+    // (c) вне identity-map — это либо проба, либо неучтённый документ: показываем отдельно, не смешиваем.
+    inMap,
+    mapName,
+    byManifest: MANIFEST_DRAFT.some((x) => String(m.contextName ?? "").includes(x)) || MANIFEST_DRAFT.some((x) => String(mapName ?? "").includes(x)),
   });
 }
-docs.sort((a, b) => a.status.localeCompare(b.status) || a.name.localeCompare(b.name, "ru"));
+docs.sort((a, b) => a.status.localeCompare(b.status) || String(a.name).localeCompare(String(b.name), "ru"));
 
 const pad = (s, n) => String(s ?? "").padEnd(n);
 console.log("\n" + pad("контекст", 40) + pad("статус", 11) + pad("v", 4) + pad("uriName", 20) + pad("noEndpointsReason", 26) + "ep");
@@ -72,12 +96,19 @@ for (const d of docs) {
   console.log(pad(d.name, 40) + pad(d.status, 11) + pad(d.version, 4) + pad(d.uriName ?? "—", 20) + pad(d.reason ? d.reason.slice(0, 24) : "—", 26) + d.endpoints);
 }
 
-const migrated = docs.filter((d) => !d.byManifest);
+const migrated = docs.filter((d) => !d.byManifest && (identity ? d.inMap === true : true));
+const outsideMap = docs.filter((d) => identity && d.inMap === false && !d.byManifest);
 const published = migrated.filter((d) => d.status === "Published").length;
 const drafts = migrated.filter((d) => d.status !== "Published");
 console.log(`\nИТОГ фактический: мигрированных ${migrated.length} → Published ${published} / Draft ${drafts.length}`);
 console.log(`     ожидание @AR : Published ${EXPECT_PUBLISHED} / Draft ${EXPECT_DRAFT}`);
 if (drafts.length) console.log(`     Draft среди мигрированных: ${drafts.map((d) => d.name).join(", ")}`);
+// Отдельно: активные документы, чей designId НЕ из identity-map. Это не «мигрированные» и не «манифест» —
+// либо проба, либо неучтённый документ. Печатаем, но вердикт по 12/0 они не меняют (иначе проба ломала бы матрицу).
+if (outsideMap.length) {
+  console.log(`\nВНЕ identity-map (не мигрированные, не манифест): ${outsideMap.length}`);
+  for (const d of outsideMap) console.log(`  • ${String(d.name).slice(0, 40)} ${d.status} v${d.version} ep=${d.endpoints}`);
+}
 const ok = published >= EXPECT_PUBLISHED && drafts.length <= EXPECT_DRAFT;
 console.log(ok ? "command-matrix: ФАКТ СОВПАЛ С ОЖИДАНИЕМ" : "command-matrix: РАСХОЖДЕНИЕ С ОЖИДАНИЕМ (см. таблицу)");
 process.exit(ok ? 0 : 1);
