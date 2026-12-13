@@ -43,10 +43,13 @@ const cleanup = async (id) => {
 };
 
 try {
-  // канонический шаблон контента из живого Published-документа (гарантирует прохождение Start)
+  // канонический шаблон контента: любой АКТИВНЫЙ документ (Published приоритетом). До 2026-12-13 брался
+  // только Published — после чистки проб @DO Published в command-apis стало 0, и зонд падал с exit 2
+  // («шаблон взять неоткуда»). Ограничение было дефектом прибора, а не состояния стенда.
   const list = await (await fetch(`${BASE}?page=1&pageSize=100`, { headers: H })).json();
-  const sample = (list.items || []).find((i) => i.status === "Published");
-  if (!sample) throw new Error("нет Published Command-документа — шаблон взять неоткуда");
+  const items = (list.items || []).filter((i) => i.status !== "Deprecated");
+  const sample = items.find((i) => i.status === "Published") ?? items[0];
+  if (!sample) throw new Error("нет ни одного активного Command-документа — шаблон взять неоткуда");
   const src = await (await fetch(`${BASE}/${sample.commandApiId}`, { headers: H })).json();
   const base = {
     contextName: src.contextName,
