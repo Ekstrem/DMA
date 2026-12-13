@@ -17,7 +17,7 @@ const COMMANDS = readFileSync(new URL("../lib/commands-api.js", import.meta.url)
 describe("Помеченная проба записи и состав Start-тела BCC", () => {
   it("проба шлёт заголовок X-DTF-Probe: write-support и пустое тело", () => {
     expect(REGISTRY).toMatch(/"X-DTF-Probe":\s*"write-support"/);
-    expect(REGISTRY).toMatch(/body:\s*"\{\}"/);
+    expect(REGISTRY).toMatch(/probe:\s*"write-support"/);
   });
 
   it("МУТАЦИЯ: реальная проба отправляет маркер в заголовках (без него 4xx не отличить от пользователя)", async () => {
@@ -36,7 +36,7 @@ describe("Помеченная проба записи и состав Start-т�
     }
     expect(seen.length).toBe(1);
     expect(seen[0].headers["X-DTF-Probe"]).toBe("write-support");
-    expect(seen[0].body).toBe("{}");
+    expect(JSON.parse(seen[0].body)).toEqual({ probe: "write-support" }); // подпись в теле: видна там, где заголовки не логируются
   });
 
   it("Start-тело BCC не содержит apiVersion/status/version (их нет в Start-DTO)", () => {
