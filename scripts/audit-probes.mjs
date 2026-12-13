@@ -64,6 +64,7 @@ let found = 0;
 let fixtures = 0; // объявленные reuse-фикстуры (FE-025): не нарушения
 let unseen = 0; // артефакты, где ни одно поле имени не заполнено — судить о пробах НЕЛЬЗЯ
 let fatal = false; // сетевой/страничный отказ: итог не печатаем
+const suspects = []; // третий признак (@LM 53c87434): Draft без меток — ПРЕДУПРЕЖДЕНИЕ, не ошибка
 try {
   for (const a of ARTIFACTS) {
     const items = await pageAll(a.path);
@@ -116,6 +117,20 @@ try {
       const id = a.idKey.map((k) => p[k]).find(Boolean) ?? "(нет id)";
       console.log(`  ⚠ ${String(a.nameKeys.map((k) => p[k]).find(Boolean) ?? "").slice(0, 46).padEnd(48)} ${String(p.status).padEnd(10)} id=${String(id).slice(0, 8)}`);
     }
+    // ТРЕТИЙ ПРИЗНАК как ПРЕДУПРЕЖДЕНИЕ (@LM 53c87434): активный Draft БЕЗ имени-маркера, БЕЗ probe.tool и
+    // БЕЗ probe.reuse — «возможно продукт, возможно забытая проба». В ошибку НЕ переводим: продуктовых Draft
+    // в реестре много (ADC 14, Query 6…), иначе получили бы «вечный красный», который перестают читать.
+    for (const i of active.filter((x) => String(x.status) === "Draft")) {
+      const label = a.nameKeys.map((k) => String(i[k] ?? "")).join(" ");
+      if (PROBE.test(label)) continue; // уже разобрано выше как проба
+      const pid = a.idKey.map((k) => i[k]).find(Boolean);
+      try {
+        const d = await fetch(`${HOST}/api/v1/${a.path}/${pid}`, { headers: H }).then((r) => r.json());
+        const sf = d?.sourceFields ?? {};
+        const unmarked = sf["probe.tool"] === undefined && sf["probe.reuse"] !== true;
+        if (unmarked) suspects.push({ artifact: a.path, name: String(a.nameKeys.map((k) => i[k]).find(Boolean) ?? "?"), id: String(pid ?? "?") });
+      } catch { /* detail недоступен — не выдумываем подозрение */ }
+    }
   }
 } catch (e) {
   console.error(`audit-probes: ${e.message}`);
@@ -134,6 +149,13 @@ if (warnings.length) {
 } else {
   console.log(`ПРЕДУПРЕЖДЕНИЙ нет: активных с apiVersion вне ${CANON_VERSION} — 0`);
 }
+if (suspects.length) {
+  console.log(`\nПРЕДУПРЕЖДЕНИЕ (третий признак @LM 53c87434): активных Draft без меток — ${suspects.length} (возможно продукт, возможно забытая проба)`);
+  for (const s of suspects.slice(0, 10)) console.log(`  ? ${s.artifact}: ${String(s.name).slice(0, 40)} id=${s.id.slice(0, 8)}`);
+  if (suspects.length > 10) console.log(`  … и ещё ${suspects.length - 10}`);
+  console.log("audit-probes: это ПРЕДУПРЕЖДЕНИЕ, не отказ — решает владелец реестра");
+}
+
 if (unseen > 0) {
   console.log(`audit-probes: НЕПОЛНЫЙ АУДИТ — по ${unseen} артефакт(ам) нет поля имени; «0 проб» по ним не утверждается`);
   process.exitCode = 2;
