@@ -16,6 +16,23 @@ export default function CommandApiCanvas({ data, setData }) {
           />
           <Input value={data.version} onChange={set("version")} placeholder="v" className="w-16" />
         </div>
+        {/*
+          Шестой SHA (@MRD ee13e55) добавил к Command два поля, которые сервис отдаёт, но форма не редактирует:
+          uriName (маршрут публикации) и noEndpointsReason (почему у документа нет эндпоинтов). После миграции
+          @AR 12 контекстов Published несут эти поля — без отображения они невидимы в интерфейсе. Показываем
+          только ЧТЕНИЕ: правка uriName — отдельная задача по контракту @AR; Save переносит поля без потерь
+          (PR #63: _preserved «явное → сохранённое → не отправлять»).
+        */}
+        {data._preserved?.uriName && (
+          <div className="mt-1 text-xs text-slate-500" data-field="uriName-readonly">
+            маршрут публикации: <span className="font-mono text-slate-700">/api/v1/…/{String(data._preserved.uriName)}</span>
+          </div>
+        )}
+        {data._preserved?.noEndpointsReason && (
+          <div className="mt-1 text-xs text-amber-700" data-field="noEndpointsReason-readonly">
+            без эндпоинтов: {String(data._preserved.noEndpointsReason)}
+          </div>
+        )}
       </Section>
       <Section title="Response DTO (единый для всех команд)" color="slate" span={2} hint="HTTP 200/400/404">
         <TextArea value={data.responseDto} onChange={set("responseDto")} rows={4} />
