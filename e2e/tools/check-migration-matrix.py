@@ -17,15 +17,17 @@
 Коды возврата: 0 — полное совпадение; 1 — расхождение; 2 — не смог посмотреть
 (by-design пусто/404 у всех контекстов ИЛИ ключа/файла нет).
 
-ВАЖНО (ADR-005 @AR 6164381, заменяет ADR-004; владелец 2026-12-13):
-version документа — СТРОКА MAJOR.MINOR (breaking — MAJOR, добавление/уточнение —
-MINOR), аннотации и verification версию НЕ меняют (у них свои оси: sourceFieldsHash,
-verifiedAt); конкурентность — отдельное поле revision (long, +1 на каждое сохранение
-канона, аннотации его не двигают), expectedRevision → 409. Легаси-чтение: числовой
-v1 читается как 1.0, revision = прежний числовой version.
-Поэтому прибор НЕ использует version как признак применения аннотации:
-колонки version/revision/sfHash — справочные, критерии строятся на полях
-(status, uriName, noEndpointsReason, endpoints, sourceFields.project, list.project).
+ВАЖНО (канон 2026-12-13, @AR d4b453fc; заменяет спорную ревизию ADR-005):
+решение владельца — причина путаницы была В ИМЕНИ, EDM не пересматривается:
+  • EDM-агрегат `Version` (long, Unix ms timestamp) — как в EDM, документом не читается;
+  • документ дизайна — `modelVersion` (string MAJOR.MINOR; пока документ не реализован
+    в сервисе — все правки MINOR);
+  • контракт — `apiVersion`; технический счётчик записей — `revision` (+1 на сохранение
+    канона, expectedRevision → 409);
+  • аннотации и verification не меняют ни modelVersion, ни revision (оси sourceFieldsHash,
+    verifiedAt); легаси-чтение: v1 → 1.0, v7 → 1.6.
+Пока @MRD не выкатил пакет, в рантайме ещё `version` — прибор печатает `~legacy<N>`
+как «modelVersion НЕ НАБЛЮДАЕМ». Критерии строятся на полях, а не на номерах.
 
 НЕ проверяет: запись/сохранение (это прибор @FE check:source-fields-diff и
 named tests @MRD) — прибор принципиально не пишет в стенд.
@@ -134,7 +136,7 @@ def main():
     draft_seen = set()
 
     header = (
-        f"{'контекст':22} {'status':10} {'version':>8} {'revision':>8} {'sfHash':10} "
+        f"{'контекст':22} {'status':10} {'modelVer':>10} {'revision':>8} {'sfHash':10} "
         f"{'uriName':16} {'endpoints':>9} noEndpointsReason"
     )
     print(header)
@@ -158,15 +160,18 @@ def main():
             print(f"{ctx:22} {'нет':10} {'':>8} {'':>8} {'':10} {'':16} {0:>9} (0..N без активной версии)")
             continue
         status = str(doc.get("status", "?"))
-        version = doc.get("version")
-        # ADR-005: version — строка MAJOR.MINOR; легаси-число читается как N.0,
-        # revision = прежний числовой version. Аннотации не двигают ни то, ни другое.
+        # Канон 2026-12-13 (@AR d4b453fc): поле ДОКУМЕНТА — modelVersion (MAJOR.MINOR).
+        # EDM-агрегат Version (timestamp) не пересматривается и документом не читается.
+        # Пока @MRD не выкатил пакет, в рантайме ещё `version` — считаем «НЕ НАБЛЮДАЕМ».
+        model_version = doc.get("modelVersion", MISSING)
+        legacy_version = doc.get("version") if model_version is MISSING else None
         revision = doc.get("revision", MISSING)
-        version_shown = str(version) if version is not None else "-"
-        if isinstance(version, int):
-            version_shown = f"{version}.0 (legacy)"
-            if revision is MISSING:
-                revision = version
+        if isinstance(legacy_version, int) and revision is MISSING:
+            revision = legacy_version  # легаси-чтение: revision = прежний числовой version
+        if model_version is MISSING:
+            mv_shown = f"~legacy{legacy_version}" if legacy_version is not None else "~"
+        else:
+            mv_shown = show(model_version)
         sf_hash = doc.get("sourceFieldsHash", MISSING)
         uri_name = doc.get("uriName", MISSING)
         endpoints = doc.get("endpoints") or []
@@ -192,7 +197,7 @@ def main():
             if phase == "after" and ctx not in DRAFT_CONTEXTS:
                 problems.append(f"{ctx}: Draft, хотя манифест ждёт Published")
         print(
-            f"{ctx:22} {status:10} {version_shown:>8} {show(revision):>8}"
+            f"{ctx:22} {status:10} {mv_shown:>10} {show(revision):>8}"
             f" {show(sf_hash)[:8]:10} {show(uri_name):16} {len(endpoints):>9} {show(reason)[:40]}"
         )
 
