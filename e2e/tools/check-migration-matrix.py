@@ -68,6 +68,15 @@ DRAFT_CONTEXTS = {"Agents", "Access-Control"}
 SKIPPED_CONTEXTS = {"Board", "Communication"}
 DTF_PREFIXES = ("Chat/", "XDiary/")
 
+# TE-004: типы артефактов. Матрица ожиданий по типам (кроме command) — от @AR артефактом;
+# до её получения прибор печатает счётчики и проверяет ФОРМУ (оси/валидность/источник).
+ARTIFACT_TYPES = {
+    "command": {"path": "/command-apis", "id": "commandApiId", "skipped": SKIPPED_CONTEXTS},
+    "query": {"path": "/query-apis", "id": "queryApiId", "skipped": set()},
+    "adc": {"path": "/aggregate-designs", "id": "aggregateDesignId", "skipped": set()},
+    "mv": {"path": "/materialized-views", "id": "materializedViewId", "skipped": set()},
+}
+
 
 def load_key():
     try:
@@ -123,10 +132,66 @@ def pick_active(rows):
     return max(active, key=edition_key)
 
 
+def matrix_for_type(tkey, key, dtf_ctx, phase):
+    """TE-004: матрица по одному типу артефакта (только GET). Ожидания по счётчикам — от @AR;
+    до их получения проверяем ФОРМУ и печатаем счётчики, статусы не придумываем."""
+    cfg = ARTIFACT_TYPES[tkey]
+    print()
+    print(f"{tkey.upper()}: документы по 14 DTF-контекстам ({cfg['path']}/by-design/{{designId}})")
+    head = f"{'контекст':22} {'status':12} {'modelEdition':>12} {'revision':>8} {'sfHash':>10} contentHash"
+    print(head)
+    print("-" * len(head))
+    problems = []
+    stats = {}
+    seen_docs = 0
+    for item in dtf_ctx:
+        ctx = short_context(item["sourceRef"])
+        if ctx in cfg["skipped"]:
+            continue
+        rows, err = get_json(f"{cfg['path']}/by-design/{item['designId']}", key)
+        if err is not None or rows is None:
+            problems.append(f"{tkey}.{ctx}: by-design недоступен ({err})")
+            continue
+        if not isinstance(rows, list):
+            problems.append(f"{tkey}.{ctx}: by-design вернул не массив")
+            continue
+        doc = pick_active(rows)
+        if doc is None:
+            print(f"{ctx:22} {'— нет активного':12}")
+            continue
+        seen_docs += 1
+        status = str(doc.get("status", "?"))
+        stats[status] = stats.get(status, 0) + 1
+        me = doc.get("modelEdition", MISSING)
+        rev = doc.get("revision", MISSING)
+        sfh = doc.get("sourceFieldsHash", MISSING)
+        ch = doc.get("contentHash", MISSING)
+        if phase == "after":
+            if not (isinstance(me, str) and re.fullmatch(r"\d+\.\d+", me)):
+                problems.append(f"форма {tkey}.{ctx}: modelEdition={show(me)} — не MAJOR.MINOR")
+            if not (isinstance(rev, int) and rev >= 1):
+                problems.append(f"форма {tkey}.{ctx}: revision={show(rev)} — не int ≥ 1")
+            if not (isinstance(sfh, str) and re.fullmatch(r"[a-f0-9]{64}", sfh)):
+                problems.append(f"форма {tkey}.{ctx}: sourceFieldsHash={show(sfh)[:12]} — не 64 hex")
+            if ch is MISSING:
+                problems.append(f"форма {tkey}.{ctx}: contentHash отсутствует на верхнем уровне")
+            elif ch is not None and not (isinstance(ch, str) and re.fullmatch(r"[a-f0-9]{64}", ch)):
+                problems.append(f"форма {tkey}.{ctx}: contentHash={show(ch)[:12]} — не 64 hex")
+        cell_me = show(me) if me is not MISSING else "~"
+        cell_rev = show(rev)
+        cell_sfh = (str(sfh)[:8] if isinstance(sfh, str) else show(sfh))
+        cell_ch = "top" if ch is not MISSING else "~"
+        print(f"{ctx:22} {status:12} {cell_me:>12} {cell_rev:>8} {str(cell_sfh):>10} {cell_ch}")
+    counts = ", ".join(f"{k}={v}" for k, v in sorted(stats.items()))
+    print(f"  {tkey.upper()}: документов {seen_docs}, статусы: {counts or '—'} (ожидания по счётчикам — от @AR)")
+    return problems
+
+
 def main():
     phase = "after"
     save_path = None
     sample = 0
+    types = ["command"]
     for arg in sys.argv[1:]:
         if arg.startswith("--phase=") or arg.startswith("--mode="):
             phase = arg.split("=", 1)[1]
@@ -134,6 +199,12 @@ def main():
             save_path = arg.split("=", 1)[1]
         if arg.startswith("--sample="):
             sample = int(arg.split("=", 1)[1])
+        if arg.startswith("--types="):
+            types = [t.strip() for t in arg.split("=", 1)[1].split(",") if t.strip()]
+    unknown = [t for t in types if t not in ARTIFACT_TYPES]
+    if unknown:
+        print(f"[exit 2] неизвестный тип: {unknown}; доступны: {sorted(ARTIFACT_TYPES)}")
+        sys.exit(2)
     expect_published = 0 if phase == "before" else 12
     snapshot_rows = []
 
@@ -242,6 +313,11 @@ def main():
     if unreachable and published == 0 and unreachable >= len(dtf_ctx) - len(SKIPPED_CONTEXTS):
         print("[exit 2] by-design недоступен ни у одного контекста — не смог посмотреть")
         sys.exit(2)
+
+    for tkey in types:
+        if tkey == "command":
+            continue
+        problems.extend(matrix_for_type(tkey, key, dtf_ctx, phase))
 
     print("BCC: ДВА независимых поля (list project — read-side расчёт сервиса; detail sourceFields.project — документ):")
     list_project = {}
