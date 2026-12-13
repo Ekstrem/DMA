@@ -95,6 +95,8 @@ async function main() {
     const before = await json(`${BASE}/${id}`);
     const vBefore = normVersion(before.body?.version);
     const revBefore = revOf(before.body);
+    const sfHashOf = (d) => (typeof d?.sourceFieldsHash === "string" && d.sourceFieldsHash ? d.sourceFieldsHash : null);
+    const hashBefore = sfHashOf(before.body);
     const rowsBefore = await totalRows();
 
     // 1) база: project=Chat (без неё сравнение цели бессмысленно — могло остаться с прошлого прогона)
@@ -102,6 +104,8 @@ async function main() {
     if (!s1.ok) throw new Error(`Save(база) → ${s1.status}: ${JSON.stringify(s1.body).slice(0, 140)}`);
     const g1 = await json(`${BASE}/${id}`);
     const baselineOk = g1.body?.sourceFields?.project === "Chat";
+    const hashAfterBaseline = sfHashOf(g1.body); // хеш состояния после базы: с ним и сравниваем цель
+
 
     // 2) цель: project=DTF, канон НЕ меняем
     const s2 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...body, sourceFields: { project: "DTF", ...MARK }, expectedVersion: s1.body.version ?? version }) });
@@ -109,18 +113,36 @@ async function main() {
     const applied = g2.body?.sourceFields?.project === "DTF";
     const vAfter = normVersion(g2.body?.version);
     const revAfter = revOf(g2.body);
+    const hashAfter = sfHashOf(g2.body);
+    // НЕГАТИВНЫЙ СЛУЧАЙ (ADR-005 §4): повторное сохранение ТЕХ ЖЕ аннотаций не должно менять sourceFieldsHash.
+    const s3 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...body, sourceFields: { project: "DTF", ...MARK }, expectedVersion: s2.body.version ?? s1.body.version ?? version }) });
+    const g3 = await json(`${BASE}/${id}`);
+    const hashAfterRepeat = sfHashOf(g3.body);
     const rowsAfter = await totalRows();
 
     const versionSame = vAfter === vBefore;
     const revisionSame = revBefore === null || revAfter === null ? null : revAfter === revBefore; // null = поля ещё нет в DTO
     const totalSame = rowsAfter === rowsBefore;
+    // ось аннотаций: хеш ОБЯЗАН измениться от правки и НЕ измениться от повторного сохранения; пока поля нет — «не наблюдаем»
+    // сравниваем ЦЕЛЬ с БАЗОЙ, а не с состоянием «до прогона»: за цикл Chat→DTF значение может вернуться к исходному,
+    // и тогда «до/после» ложнопоказывает «хеш не изменился» (поймано на 2-м круге proof).
+    const hashChanged = hashAfterBaseline === null || hashAfter === null ? null : hashAfter !== hashAfterBaseline;
+    const hashNoOpOnRepeat = hashAfter === null || hashAfterRepeat === null ? null : hashAfterRepeat === hashAfter;
     const revisionNote = revisionSame === null ? "revision: НЕ НАБЛЮДАЕМ (поля нет в DTO)" : `revision ${revBefore} → ${revAfter} (неизменен: ${revisionSame})`;
-    console.log(`source-fields-diff: база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | project=${JSON.stringify(g2.body?.sourceFields?.project)} | version ${vBefore} → ${vAfter} (неизменна: ${versionSame}) | ${revisionNote} | total ${rowsBefore} → ${rowsAfter} (не вырос: ${totalSame})`);
+    const hashNote = hashChanged === null
+      ? "sourceFieldsHash: НЕ НАБЛЮДАЕМ (поля нет в DTO)"
+      : `sourceFieldsHash изменился: ${hashChanged} | повтор не меняет: ${hashNoOpOnRepeat}`;
+    console.log(`source-fields-diff: база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | project=${JSON.stringify(g2.body?.sourceFields?.project)} | version ${vBefore} → ${vAfter} (неизменна: ${versionSame}) | ${revisionNote} | ${hashNote} | total ${rowsBefore} → ${rowsAfter} (не вырос: ${totalSame})`);
 
-    if (applied && versionSame && revisionSame !== false && totalSame) {
-      console.log("source-fields-diff: OK — аннотация применена при НЕИЗМЕННЫХ version и revision, total не вырос (ADR-005)");
+    const hashOk = hashChanged !== false && hashNoOpOnRepeat !== false; // «не наблюдаем» не считается провалом, но печатается
+    if (applied && versionSame && revisionSame !== false && totalSame && hashOk) {
+      console.log(hashChanged === null
+        ? "source-fields-diff: OK — аннотация применена при НЕИЗМЕННЫХ version и revision, total не вырос (ось sourceFieldsHash ещё не в DTO — НЕ НАБЛЮДАЕМ)"
+        : "source-fields-diff: OK — аннотация применена при НЕИЗМЕННЫХ version и revision, sourceFieldsHash изменился (повтор его не меняет), total не вырос (ADR-005)");
       return 0;
     }
+    if (applied && hashChanged === false) return console.log("source-fields-diff: НАРУШЕНИЕ — аннотация применена, но sourceFieldsHash НЕ изменился (ADM-005: ось аннотаций — хеш)"), 1;
+    if (applied && hashNoOpOnRepeat === false) return console.log("source-fields-diff: НАРУШЕНИЕ — повторное сохранение тех же аннотаций изменило sourceFieldsHash (ADR-005 §4: no-op не должен менять ось)"), 1;
     if (applied && !versionSame) return console.log(`source-fields-diff: НАРУШЕНИЕ — аннотация применена, но version изменилась ${vBefore} → ${vAfter} (ADR-005: аннотации версию не меняют)`), 1;
     if (applied && revisionSame === false) return console.log(`source-fields-diff: НАРУШЕНИЕ — аннотация применена, но revision изменился ${revBefore} → ${revAfter} (ADR-005: revision — ось канона)`), 1;
     if (applied && !totalSame) return console.log(`source-fields-diff: НАРУШЕНИЕ — total вырос ${rowsBefore} → ${rowsAfter}`), 1;
