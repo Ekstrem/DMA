@@ -192,9 +192,13 @@ def matrix_for_type(tkey, key, dtf_ctx, phase, baseline=None):
         seen_docs += 1
         status = str(doc.get("status", "?"))
         stats[status] = stats.get(status, 0) + 1
-        status_by_ctx[ctx] = status
         me = doc.get("modelEdition", MISSING)
         rev = doc.get("revision", MISSING)
+        status_by_ctx[ctx] = {
+            "status": status,
+            "modelEdition": None if me is MISSING else me,
+            "revision": None if rev is MISSING else rev,
+        }
         sfh = doc.get("sourceFieldsHash", MISSING)
         ch = doc.get("contentHash", MISSING)
         src_fields = doc.get("sourceFields", MISSING)
@@ -232,8 +236,20 @@ def matrix_for_type(tkey, key, dtf_ctx, phase, baseline=None):
                         problems.append(f"форма {tkey}.{ctx}: {name} — ключа нет (обязан быть, null допустим)")
             if baseline:
                 was = baseline.get(tkey, {}).get(ctx)
-                if was == "Published" and status != "Published":
+                was_status = was.get("status") if isinstance(was, dict) else was
+                if was_status == "Published" and status != "Published":
                     problems.append(f"регресс {tkey}.{ctx}: был Published, стал {status}")
+                # массовая проверка инварианта ADR-005 (@AR ced2f675): аннотация не двигает
+                # modelEdition/revision — сравниваем у ТОГО ЖЕ объекта до/после
+                if isinstance(was, dict):
+                    if was.get("modelEdition") is not None and me is not MISSING and was["modelEdition"] != me:
+                        problems.append(
+                            f"регресс {tkey}.{ctx}: modelEdition {was['modelEdition']}→{show(me)} (аннотация не должна двигать)"
+                        )
+                    if was.get("revision") is not None and rev is not MISSING and was["revision"] != rev:
+                        problems.append(
+                            f"регресс {tkey}.{ctx}: revision {was['revision']}→{show(rev)} (аннотация не должна двигать)"
+                        )
         cell_me = show(me) if me is not MISSING else "~"
         cell_rev = show(rev)
         cell_sfh = (str(sfh)[:8] if isinstance(sfh, str) else show(sfh))
