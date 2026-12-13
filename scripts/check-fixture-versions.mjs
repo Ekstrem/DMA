@@ -64,7 +64,8 @@ else {
       // contentHash у Command живёт в publication (проверено фактом: top-level его нет); у BCC поля нет вовсе
       const contentHash = d?.contentHash ?? d?.publication?.contentHash ?? null;
       const sfHash = d?.sourceFieldsHash ?? null;
-      const appliedValue = f.label === "sourceFields" ? (d?.sourceFields?.project ?? null) : (d?.[f.label] ?? null);
+      // поле, которое реально пишет зонд: для sourceFields-сценария это sourceFields.probe (не project)
+      const appliedValue = f.label === "sourceFields" ? (d?.sourceFields?.probe ?? null) : (d?.[f.label] ?? null);
       rows.push({
         label: f.label,
         id: String(id).slice(0, 8),
@@ -93,7 +94,9 @@ else {
       console.log(`fixture-versions: НЕ НАЙДЕНЫ фикстуры: ${missing.map((m) => m.label).join(", ")} — проверить designId`);
       code = 2;
     } else if (appliedCount === rows.length) {
-      console.log("fixture-versions: OK — поля аннотаций применены, version/revision не менялись, total не вырос (ADR-005)");
+      // ВАЖНО: прибор read-only — он доказывает ПРИМЕНЕНИЕ полей, но НЕ неизменность осей между прогонами
+      // (для этого нужна пара состояний; это делает пишущий зонд check-uri-name-diff).
+      console.log("fixture-versions: OK — поля аннотаций применены; неизменность modelEdition/revision между прогонами проверяет пишущий зонд (этот прибор read-only)");
       code = 0;
     } else {
       console.log(`fixture-versions: ДЕФЕКТ — поля применены у ${appliedCount} из ${rows.length}: правка аннотации не доезжает (version при этом не менялась, поэтому «v2+» как признак отменён)`);

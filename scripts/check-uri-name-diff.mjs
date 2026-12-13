@@ -73,9 +73,15 @@ async function scenario(label, field, from, to, extra = {}) {
   const designId = stableDesignId(label);
   const content = { contextName: "probe: uriName diff", apiVersion: API_VERSION, endpoints: [], busEvents: [], requestDtos: [], responseDto: { aggregateId: "Guid", version: "long", result: "Success", reasons: "string[]", isSuccess: true }, sourceFields: { ...MARK }, ...extra };
   const { id, version, created } = await ensureDoc(designId, content);
-  const doc0 = await json(`${BASE}/${id}`);
-  // ADR-005: expectedRevision, если стенд его отдаёт; иначе прежний expectedVersion (документ старого стенда)
+  const mvOf = (d) =>
+    d?.modelEdition !== undefined ? { v: String(d.modelEdition), field: "modelEdition" }
+      : d?.modelVersion !== undefined ? { v: String(d.modelVersion), field: "modelVersion (промежуточное имя)" }
+        : d?.version !== undefined ? { v: String(d.version), field: "version (legacy)" } : { v: "?", field: "нет" };
   const conc = (d) => ({ expectedRevision: Number(d?.revision) });
+  // БАЗА сравнения — readback ДО правки: modelEdition и revision. После ADR-005 поля `version` в DTO нет,
+  // поэтому прежнее сравнение «с version» давало ложное «неизменна: false» даже без нарушения.
+  const doc0 = await json(`${BASE}/${id}`);
+  const mv0 = mvOf(doc0.body).v;
   const rev0 = doc0.body?.revision ?? null; // легаси: поля нет — тогда «не наблюдаем»
   const withMark = (v) => (field === "sourceFields" ? { ...(v ?? {}), ...MARK } : { ...MARK });
   const same = (got, want) => (typeof want === "string" ? got === want : Boolean(got) && Object.entries(want).every(([k, v]) => JSON.stringify(got?.[k] ?? null) === JSON.stringify(v)));
@@ -90,16 +96,12 @@ async function scenario(label, field, from, to, extra = {}) {
   const s2 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...content, ...conc(g1.body), [field]: to, sourceFields: withMark(to) }) });
   const g2 = await json(`${BASE}/${id}`);
   const applied = same(g2.body?.[field], to);
-  // КРИТЕРИЙ ADR-005: аннотации не меняют ни version (MAJOR.MINOR у документа), ни revision (ось канона).
-  // ВЕРСИЯ ДОКУМЕНТА = modelVersion (MAJOR.MINOR); поля нет — читаем legacy version с пометкой.
-  const mvOf = (d) =>
-    d?.modelEdition !== undefined ? { v: String(d.modelEdition), field: "modelEdition" }
-      : d?.modelVersion !== undefined ? { v: String(d.modelVersion), field: "modelVersion (промежуточное имя)" }
-        : d?.version !== undefined ? { v: String(d.version), field: "version (legacy)" } : { v: "?", field: "нет" };
-  const versionStable = mvOf(g2.body).v === String(version);
+  const mvAfter = mvOf(g2.body);
+  // ADR-005: аннотации не меняют ни modelEdition, ни revision
+  const versionStable = mvAfter.v === mv0;
   const revStable = g2.body?.revision === undefined || g2.body?.revision === null ? null : String(g2.body.revision) === String(rev0);
   const revNote = revStable === null ? "revision: НЕ НАБЛЮДАЕМ" : `revision неизменен: ${revStable}`;
-  console.log(`uri-name-diff: [${label}] ${created ? "создан" : "переиспользован"} id=${String(id).slice(0, 8)} | база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | modelEdition ${version} → ${mvOf(g2.body).v} (неизменна: ${versionStable}; поле: ${mvOf(g2.body).field}) | ${revNote}`);
+  console.log(`uri-name-diff: [${label}] ${created ? "создан" : "переиспользован"} id=${String(id).slice(0, 8)} | база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | modelEdition ${mv0} → ${mvAfter.v} (неизменна: ${versionStable}; поле: ${mvAfter.field}) | ${revNote}`);
   return { label, applied, baselineOk, versionStable, revStable };
 }
 
@@ -131,7 +133,14 @@ async function main() {
     results.push(await scenario("sourceFields", "sourceFields", { probe: "one" }, { probe: "two" }));
     const ok = results.every((x) => x.applied);
     const baselineBroken = results.some((x) => !x.baselineOk);
-    if (ok) { console.log("uri-name-diff: OK — все поля применяются (фикс на стенде есть)"); return 0; }
+    // ADR-005: применённость аннотации НЕ оправдывает подъём версии. Если поля применились, но
+    // modelEdition/revision выросли — это нарушение нормы, а не успех (мой прежний вердикт этого не ловил).
+    const bumped = results.filter((x) => x.applied && (x.versionStable === false || x.revStable === false));
+    if (bumped.length) {
+      console.log(`uri-name-diff: НАРУШЕНИЕ ADR-005 — поля применены, но оси сдвинулись: ${bumped.map((b) => b.label).join(", ")} (аннотации не меняют ни modelEdition, ни revision)`);
+      return 1;
+    }
+    if (ok) { console.log("uri-name-diff: OK — все поля применяются при НЕИЗМЕННЫХ modelEdition и revision (ADR-005)"); return 0; }
     console.log(baselineBroken
       ? `uri-name-diff: NOOP — базовое значение не применилось (${results.filter((x) => !x.baselineOk).map((x) => x.label).join(", ")}); это noop-save до фикса @MRD`
       : `uri-name-diff: NOOP — потеряны поля: ${results.filter((x) => !x.applied).map((x) => x.label).join(", ")}`);
