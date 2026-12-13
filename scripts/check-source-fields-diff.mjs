@@ -28,12 +28,52 @@ const base = {
   name: "FE021 noop-probe", purpose: "probe: SaveDraft diff sourceFields", classification: "Core", role: "Execution",
   inbound: [], outbound: [], language: [], decisions: [], assumptions: [], relationships: [],
 };
+// МЕТКА ДАННЫХ (ретро §14a, 2026-12-13): проба опознаётся по probe.tool, а не по имени — имя меняется,
+// метка нет. Нужна для --sweep: cleanup в finally НЕ выполняется, если процесс убит извне (например
+// `… | Select-Object -First N` останавливает конвейер и убивает дочерний процесс).
+const TOOL = "check-source-fields-diff";
+const MARK = { "probe.tool": TOOL };
 console.log(`source-fields-diff: стенд = ${HOST}`);
+
+if (process.argv.includes("--sweep")) {
+  // уборка осиротевших проб ЭТОГО инструмента: активные документы BCC с меткой probe.tool
+  let removed = 0;
+  let seen = 0;
+  try {
+    let page = 1;
+    let items = [];
+    let total = Infinity;
+    while (items.length < total && page < 50) {
+      const r = await fetch(`${BASE}?page=${page}&pageSize=100`, { headers: H });
+      if (!r.ok) throw new Error(`список — HTTP ${r.status}`);
+      const j = await r.json();
+      total = Number(j.total ?? (j.items || []).length);
+      const chunk = j.items || [];
+      if (!chunk.length) break;
+      items = items.concat(chunk);
+      page += 1;
+    }
+    if (Number.isFinite(total) && items.length < total) throw new Error(`не дочитано ${items.length} из ${total}`);
+    for (const it of items.filter((i) => i.status !== "Deprecated")) {
+      const d = await (await fetch(`${BASE}/${it.id}`, { headers: H })).json();
+      if (String(d?.sourceFields?.["probe.tool"] ?? "") !== TOOL) continue;
+      seen += 1;
+      const res = await fetch(`${BASE}/${it.id}/deprecate`, { method: "POST", headers: H, body: JSON.stringify({ reason: `orphan probe of ${TOOL}, swept`, expectedVersion: d.version }) });
+      console.log(`source-fields-diff: sweep ${String(it.id).slice(0, 8)} (${d.status} v${d.version}) deprecate ${res.status}`);
+      if (res.ok) removed += 1;
+    }
+    console.log(`source-fields-diff: sweep — найдено ${seen}, убрано ${removed}`);
+    process.exitCode = 0;
+  } catch (e) {
+    console.error(`source-fields-diff: sweep не выполнен — ${e.message}`);
+    process.exitCode = 2;
+  }
+} else {
 
 let id = null; // идентификатор пробы — известен сразу после Start
 let exitCode = 2;
 try {
-  const s = await fetch(BASE, { method: "POST", headers: H, body: JSON.stringify({ ...base, designId: randomUUID(), sourceFields: { project: "Chat" } }) });
+  const s = await fetch(BASE, { method: "POST", headers: H, body: JSON.stringify({ ...base, designId: randomUUID(), sourceFields: { project: "Chat", ...MARK } }) });
   const sj = await s.json().catch(() => ({}));
   if (!s.ok) throw new Error(`Start → ${s.status} — зонд не выполнен`);
   // ключ идентификатора не угадываем — берём из ответа
@@ -43,7 +83,7 @@ try {
   const v0 = sj.version;
 
   // canonical НЕ меняем — только sourceFields.project
-  const r = await fetch(`${BASE}/${id}/draft`, { method: "POST", headers: H, body: JSON.stringify({ ...base, sourceFields: { project: "DTF" }, expectedVersion: v0 }) });
+  const r = await fetch(`${BASE}/${id}/draft`, { method: "POST", headers: H, body: JSON.stringify({ ...base, sourceFields: { project: "DTF", ...MARK }, expectedVersion: v0 }) });
   const rj = await r.json().catch(() => ({}));
   const g = await (await fetch(`${BASE}/${id}`, { headers: H })).json();
   const applied = g?.sourceFields?.project === "DTF";
@@ -71,3 +111,4 @@ try {
 // ронял libuv на Windows (3221226505) вместо честного кода 2. process.exitCode даёт корректный код,
 // когда цикл событий опустеет.
 process.exitCode = exitCode;
+}
