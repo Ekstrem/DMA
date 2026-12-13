@@ -61,6 +61,7 @@ async function pageAll(artifact) {
 }
 
 let found = 0;
+let fixtures = 0; // объявленные reuse-фикстуры (FE-025): не нарушения
 let unseen = 0; // артефакты, где ни одно поле имени не заполнено — судить о пробах НЕЛЬЗЯ
 let fatal = false; // сетевой/страничный отказ: итог не печатаем
 try {
@@ -96,7 +97,21 @@ try {
     const byStatus = {};
     active.forEach((i) => (byStatus[i.status] = (byStatus[i.status] || 0) + 1));
     console.log(`\n${a.path}: всего ${items.length} | активных ${active.length} ${JSON.stringify(byStatus)} | проб среди активных: ${probes.length}`);
+    // REUSE-ФИКСТУРЫ (FE-025): после перехода приборов на стабильный designId проба живёт ПОСТОЯННО —
+    // это объявленная фикстура, а не мусор. Отличаем по метке данных probe.reuse в detail (list её не отдаёт),
+    // иначе аудит краснел бы на собственных приборах.
     for (const p of probes) {
+      const pid = p[a.idKey[0]] ?? p.id;
+      let reuse = false;
+      try {
+        const d = await fetch(`${HOST}/api/v1/${a.path}/${pid}`, { headers: H }).then((r) => r.json());
+        reuse = d?.sourceFields?.["probe.reuse"] === true;
+      } catch { /* detail недоступен — считаем нарушением, чтобы не прятать */ }
+      if (reuse) {
+        fixtures += 1;
+        console.log(`  ◆ ${String(a.nameKeys.map((k) => p[k]).find(Boolean) ?? "").slice(0, 46).padEnd(48)} ${String(p.status).padEnd(10)} объявленная фикстура (reuse)`);
+        continue;
+      }
       found += 1;
       const id = a.idKey.map((k) => p[k]).find(Boolean) ?? "(нет id)";
       console.log(`  ⚠ ${String(a.nameKeys.map((k) => p[k]).find(Boolean) ?? "").slice(0, 46).padEnd(48)} ${String(p.status).padEnd(10)} id=${String(id).slice(0, 8)}`);
@@ -111,7 +126,7 @@ try {
 }
 
 if (!fatal) {
-console.log(`\nИТОГ: активных проб по реестру (не по ролям) = ${found}`);
+console.log(`\nИТОГ: активных проб-мусора = ${found} | объявленных reuse-фикстур = ${fixtures} (не нарушения, FE-025)`);
 if (warnings.length) {
   console.log(`\nПРЕДУПРЕЖДЕНИЕ (третий признак, @AR b4a25d5c): активных с apiVersion вне ${CANON_VERSION} — ${warnings.length}`);
   for (const w of warnings) console.log(`  ⚠ ${w.artifact}: ${String(w.name).slice(0, 40)} apiVersion=${w.apiVersion} id=${w.id.slice(0, 8)}`);
