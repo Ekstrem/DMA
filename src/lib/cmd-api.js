@@ -83,12 +83,20 @@ export function cmdStateToDocument(cmd) {
     return dto;
   });
 
+  // Новые поля шестого SHA: форма их не редактирует, но возвращает как есть, чтобы Save из UI
+  // не стирал данные миграции. Приоритет: явное значение формы → сохранённое при чтении → не отправлять.
+  const uriName = cmd.uriName ?? cmd._preserved?.uriName ?? null;
+  const noEndpointsReason = cmd.noEndpointsReason ?? cmd._preserved?.noEndpointsReason ?? null;
+  const docSourceFields = cmd._preserved?.sourceFields ?? null;
   return {
     contextName: cmd.contextName,
     apiVersion: toApiVersion(cmd.version),
     endpoints: (cmd.endpoints || []).filter((e) => !isBlankRow(e)).map((e) => ({ method: e.method, uri: e.uri, command: e.command, requestDto: e.requestDto, state: e.state })),
     busEvents: (cmd.busEvents || []).filter((b) => !isBlankRow(b)).map((b) => ({ event: b.event, command: b.command, source: b.source })),
     requestDtos,
+    ...(uriName ? { uriName } : {}),
+    ...(noEndpointsReason ? { noEndpointsReason } : {}),
+    ...(docSourceFields && Object.keys(docSourceFields).length ? { sourceFields: docSourceFields } : {}),
   };
 }
 
@@ -123,6 +131,14 @@ export function detailToCmdState(d) {
       return { _id: uid(), name: r.name ?? "", fields: confirmed || fields, voCorrelation };
     }),
     responseDto: d.sourceResponseDto ?? "",
+    // FE-021-класс (2026-12-13): после миграции @AR документы несут uriName/noEndpointsReason/документный
+    // sourceFields. Форма их не редактирует, но ОБЯЗАНА вернуть при Save — иначе сохранение из UI
+    // сотрёт данные миграции (сервис применяет присланный документ). Держим как есть, без fallback.
+    _preserved: {
+      uriName: d.uriName ?? null,
+      noEndpointsReason: d.noEndpointsReason ?? null,
+      sourceFields: d.sourceFields ?? null,
+    },
   };
 }
 
