@@ -271,7 +271,7 @@ def main():
     # BCC: detail по designId первого контекста
     detail_checked["BCC"] = get_json(f"/bounded-contexts/{dtf_ctx[0]['designId']}", key)
 
-    axis_names = ("modelEdition", "revision", "sourceFieldsHash", "contentHash", "uriName", "noEndpointsReason")
+    axis_names = ("modelEdition", "revision", "sourceFieldsHash", "contentHash", "uriName", "noEndpointsReason", "sourceFields")
     dhead = f"{'сервис':10} " + " ".join(f"{n[:16]:>16}" for n in axis_names)
     print(dhead)
     print("-" * len(dhead))
@@ -283,13 +283,20 @@ def main():
         cells = []
         for name in axis_names:
             value = doc.get(name, MISSING)
+            nested = False
             if name == "contentHash" and value is MISSING:
                 pub = doc.get("publication")
                 if isinstance(pub, dict):
                     value = pub.get("contentHash", MISSING)  # Command: хеш внутри publication
+                    nested = value is not MISSING
+            if name == "sourceFields" and value is not MISSING:
+                value = "есть" if value else '""'  # содержимое не печатаем (объём), только факт
             if value is not MISSING:
                 axis_seen[name].append(service)
-            cells.append(f"{show(value)[:16]:>16}")
+            text = show(value)
+            if nested:
+                text = "pub:" + text  # видно, что поле не верхним уровнем
+            cells.append(f"{text[:16]:>16}")
         print(f"{service:10} " + " ".join(cells))
         if service == "Query":
             query_axis = doc.get("modelEdition", MISSING)
