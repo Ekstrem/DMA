@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """TE-003: read-only прибор сверки матрицы миграции (4-й независимый слой).
 
 Только GET, ключ только из файла (env BCC_API_KEY_FILE), в вывод не печатается.
@@ -20,14 +20,14 @@
 ВАЖНО (канон 2026-12-13, @AR d4b453fc; заменяет спорную ревизию ADR-005):
 решение владельца — причина путаницы была В ИМЕНИ, EDM не пересматривается:
   • EDM-агрегат `Version` (long, Unix ms timestamp) — как в EDM, документом не читается;
-  • документ дизайна — `modelVersion` (string MAJOR.MINOR; пока документ не реализован
+  • документ дизайна — `modelEdition` (string MAJOR.MINOR; пока документ не реализован
     в сервисе — все правки MINOR);
   • контракт — `apiVersion`; технический счётчик записей — `revision` (+1 на сохранение
     канона, expectedRevision → 409);
-  • аннотации и verification не меняют ни modelVersion, ни revision (оси sourceFieldsHash,
+  • аннотации и verification не меняют ни modelEdition, ни revision (оси sourceFieldsHash,
     verifiedAt); легаси-чтение: v1 → 1.0, v7 → 1.6.
 Пока @MRD не выкатил пакет, в рантайме ещё `version` — прибор печатает `~legacy<N>`
-как «modelVersion НЕ НАБЛЮДАЕМ». Критерии строятся на полях, а не на номерах.
+как «modelEdition НЕ НАБЛЮДАЕМ». Критерии строятся на полях, а не на номерах.
 
 НЕ проверяет: запись/сохранение (это прибор @FE check:source-fields-diff и
 named tests @MRD) — прибор принципиально не пишет в стенд.
@@ -136,7 +136,7 @@ def main():
     draft_seen = set()
 
     header = (
-        f"{'контекст':22} {'status':10} {'modelVer':>10} {'revision':>8} {'sfHash':10} "
+        f"{'контекст':22} {'status':10} {'modelEd':>10} {'revision':>8} {'sfHash':10} "
         f"{'uriName':16} {'endpoints':>9} noEndpointsReason"
     )
     print(header)
@@ -160,18 +160,19 @@ def main():
             print(f"{ctx:22} {'нет':10} {'':>8} {'':>8} {'':10} {'':16} {0:>9} (0..N без активной версии)")
             continue
         status = str(doc.get("status", "?"))
-        # Канон 2026-12-13 (@AR d4b453fc): поле ДОКУМЕНТА — modelVersion (MAJOR.MINOR).
-        # EDM-агрегат Version (timestamp) не пересматривается и документом не читается.
-        # Пока @MRD не выкатил пакет, в рантайме ещё `version` — считаем «НЕ НАБЛЮДАЕМ».
-        model_version = doc.get("modelVersion", MISSING)
-        legacy_version = doc.get("version") if model_version is MISSING else None
+        # Канон 2026-12-13 (@AR 7a7f1728, решение владельца): слово «version» для нашего
+        # поля НЕ используется — поле документа называется `modelEdition` (MAJOR.MINOR).
+        # EDM-агрегат `Version` (Unix ms timestamp) не пересматривается; документом не читается.
+        # Пока @MRD не выкатил пакет, в рантайме ещё старое `version` — «НЕ НАБЛЮДАЕМ».
+        model_edition = doc.get("modelEdition", MISSING)
+        legacy_version = doc.get("version") if model_edition is MISSING else None
         revision = doc.get("revision", MISSING)
         if isinstance(legacy_version, int) and revision is MISSING:
             revision = legacy_version  # легаси-чтение: revision = прежний числовой version
-        if model_version is MISSING:
-            mv_shown = f"~legacy{legacy_version}" if legacy_version is not None else "~"
+        if model_edition is MISSING:
+            me_shown = f"~legacy{legacy_version}" if legacy_version is not None else "~"
         else:
-            mv_shown = show(model_version)
+            me_shown = show(model_edition)
         sf_hash = doc.get("sourceFieldsHash", MISSING)
         uri_name = doc.get("uriName", MISSING)
         endpoints = doc.get("endpoints") or []
@@ -197,7 +198,7 @@ def main():
             if phase == "after" and ctx not in DRAFT_CONTEXTS:
                 problems.append(f"{ctx}: Draft, хотя манифест ждёт Published")
         print(
-            f"{ctx:22} {status:10} {mv_shown:>10} {show(revision):>8}"
+            f"{ctx:22} {status:10} {me_shown:>12} {show(revision):>8}"
             f" {show(sf_hash)[:8]:10} {show(uri_name):16} {len(endpoints):>9} {show(reason)[:40]}"
         )
 
