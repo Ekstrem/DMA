@@ -24,7 +24,8 @@
     "release:noop-save-gate": "node scripts/release-noop-save-gate.mjs",
     "lint": "eslint src",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "measure:registry": "node scripts/measure-registry.mjs"
   },
   "dependencies": {
     "marked": "^15.0.12",
