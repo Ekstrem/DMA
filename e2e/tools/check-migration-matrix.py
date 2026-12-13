@@ -34,6 +34,7 @@ named tests @MRD) — прибор принципиально не пишет в
 """
 import json
 import os
+import re
 import ssl
 import sys
 import urllib.error
@@ -100,19 +101,38 @@ def short_context(source_ref):
     return source_ref.split("/03-ddd/")[-1].replace("BC-", "")
 
 
+def edition_key(row):
+    """Ключ старшинства: modelEdition (MAJOR.MINOR) → легаси version → revision."""
+    me = row.get("modelEdition")
+    if isinstance(me, str) and re.fullmatch(r"\d+\.\d+", me):
+        major, minor = me.split(".")
+        return (int(major), int(minor))
+    legacy = row.get("version")
+    if isinstance(legacy, int):
+        return (legacy, 0)
+    revision = row.get("revision")
+    if isinstance(revision, int):
+        return (revision, 0)
+    return (-1, -1)
+
+
 def pick_active(rows):
     active = [r for r in rows if str(r.get("status", "")).lower() != "deprecated"]
     if not active:
         return None
-    return max(active, key=lambda r: int(r.get("version") or 0))
+    return max(active, key=edition_key)
 
 
 def main():
     phase = "after"
+    save_path = None
     for arg in sys.argv[1:]:
         if arg.startswith("--phase="):
             phase = arg.split("=", 1)[1]
+        if arg.startswith("--save="):
+            save_path = arg.split("=", 1)[1]
     expect_published = 0 if phase == "before" else 12
+    snapshot_rows = []
 
     key = load_key()
     try:
@@ -201,6 +221,19 @@ def main():
             f"{ctx:22} {status:10} {me_shown:>12} {show(revision):>8}"
             f" {show(sf_hash)[:8]:10} {show(uri_name):16} {len(endpoints):>9} {show(reason)[:40]}"
         )
+        snapshot_rows.append(
+            {
+                "context": ctx,
+                "status": status,
+                "modelEdition": None if model_edition is MISSING else model_edition,
+                "modelEditionRaw": me_shown,
+                "revision": None if revision is MISSING else revision,
+                "sourceFieldsHash": None if sf_hash is MISSING else sf_hash,
+                "uriName": None if uri_name is MISSING else uri_name,
+                "endpoints": len(endpoints),
+                "noEndpointsReason": None if reason is MISSING else reason,
+            }
+        )
 
     print()
     if unreachable and published == 0 and unreachable >= len(dtf_ctx) - len(SKIPPED_CONTEXTS):
@@ -266,6 +299,25 @@ def main():
             problems.append(f"BCC project {bcc_ok}/{len(dtf_ctx)} — ожидалось {len(dtf_ctx)}/{len(dtf_ctx)}")
 
     print()
+    if save_path:
+        payload = {
+            "phase": phase,
+            "savedAt": __import__("datetime").datetime.now(
+                __import__("datetime").timezone.utc
+            ).isoformat(),
+            "command": snapshot_rows,
+            "bcc": [
+                {"context": c, "status": s, "detailSourceFieldsProject": d, "listProject": l}
+                for c, s, d, l in bcc_rows
+            ],
+        }
+        try:
+            with open(save_path, "w", encoding="utf-8") as fh:
+                json.dump(payload, fh, ensure_ascii=False, indent=2)
+            print(f"срез сохранён: {save_path}")
+        except OSError as exc:
+            problems.append(f"не удалось сохранить срез: {exc}")
+
     if problems:
         print(f"[exit 1] расхождения ({len(problems)}):")
         for p in problems:
