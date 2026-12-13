@@ -85,6 +85,17 @@ ARTIFACT_TYPES = {
 # осознанные SKIP по DoR §3 — печатаются отдельным блоком и не краснеют
 NO_MV_IN_SOURCE = {"Analytics", "AppleHealthGateway", "GarminGateway", "Portability"}
 
+# @DO c303d42d / @LM 85814c83: карта = 21 объект — 16 контекстов 03-ddd + 5 DTF-канвасов.
+# Канвасы живут отдельными designId (из Discovery 5f3d71fd) и BCC-документами;
+# критерий «0 красных по карте» считается по всем 21, знаменатель называем вслух.
+DTF_CANVASES = {
+    "BoundedContextCanvas": "28dd01a4-e946-540b-a428-eddbb2dc77ea",
+    "AggregateDesignCanvas": "16d57cfa-8034-5e9e-b6a7-e00424361388",
+    "CommandApiCanvas": "21546843-194c-5360-bdb1-58c1e538c5ef",
+    "QueryApiCanvas": "a14b7dca-ac23-551c-8287-bb43ca71ef28",
+    "MaterializedViewsCanvas": "b2a5fe15-4290-5890-baff-98ceeb58b34f",
+}
+
 
 def load_key():
     try:
@@ -614,6 +625,40 @@ def main():
     for ctx, status, detail_project, lp in bcc_rows:
         print(f"  {ctx:22} {status:10} detail.sourceFields.project={detail_project!r:8} list.project={lp!r}")
     print(f"  итог: detail.sourceFields.project непуст {bcc_ok}/{len(dtf_ctx)}, list.project непуст {bcc_list_ok}/{len(dtf_ctx)}")
+
+    # 5 DTF-канвасов — вторая половина знаменателя (карта = 16 контекстов + 5 канвасов)
+    print()
+    print("BCC-канвасы DTF (вторая половина карты, @DO c303d42d / @LM 85814c83):")
+    canvas_ok = 0
+    canvas_red = 0
+    for name, canvas_id in DTF_CANVASES.items():
+        doc, err = get_json(f"/bounded-contexts/{canvas_id}", key)
+        if err is not None or doc is None:
+            print(f"  {name:22} (detail недоступен: {err})")
+            continue
+        src = doc.get("sourceFields") or {}
+        sfh = doc.get("sourceFieldsHash", MISSING)
+        status = str(doc.get("status", "?"))
+        hash_shown = str(sfh)[:8] if isinstance(sfh, str) else show(sfh)
+        print(f"  {name:22} {status:12} sourceFields={len(src)} ключей  sfHash={hash_shown}")
+        if phase == "after":
+            if sfh is MISSING:
+                problems.append(f"форма canvas.{name}: sourceFieldsHash отсутствует (ключа нет)")
+                canvas_red += 1
+            elif sfh is None and src:
+                problems.append(
+                    f"форма canvas.{name}: sourceFields непуст ({len(src)} ключей), но sourceFieldsHash=null"
+                )
+                canvas_red += 1
+            elif sfh is not None and not (isinstance(sfh, str) and re.fullmatch(r"[a-f0-9]{64}", sfh)):
+                problems.append(f"форма canvas.{name}: sourceFieldsHash={show(sfh)[:12]} — не 64 hex")
+                canvas_red += 1
+            else:
+                canvas_ok += 1
+    if phase == "after":
+        print(f"  итог карты: 16 контекстов 03-ddd + 5 канвасов; канвасов чисто {canvas_ok}/{len(DTF_CANVASES)}")
+    else:
+        print(f"  (before: срез как есть, красных по канвасам не считаем)")
 
     print()
     summary_cmd = (
