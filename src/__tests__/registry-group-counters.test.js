@@ -1,0 +1,56 @@
+import { describe, it, expect } from "vitest";
+import { groupByProject } from "../lib/registry-flow.js";
+
+/**
+ * 2026-12-13, @LM 4d7483ec / @DO 4d7483ec: на витрине группы считали ВСЕ документы, включая Deprecated
+ * (каждый revise/deprecate/прогон прибора создаёт версию), поэтому «Chat 21» читалось как «21 контекст»
+ * при 5 реальных активных. Класс «total ≠ контексты» (§9b) прямо на экране.
+ * Правка: подпись группы показывает и всего, и активных; то же для подгрупп и общего счётчика.
+ *
+ * ВАЖНО: активный = status !== "Deprecated" — это единственная семантика, которую знает клиент;
+ * агрегаты реестра не досчитываются, чтобы не выдумывать данные.
+ */
+const mk = (project, status, i) => ({ id: `id-${project}-${status}-${i}`, designId: `d-${project}-${status}-${i}`, name: `${project} ${status} ${i}`, project, subdomain: null, status, version: 1, updatedAt: "x" });
+
+const items = [
+  ...Array.from({ length: 5 }, (_, i) => mk("Chat", "Published", i)),
+  ...Array.from({ length: 16 }, (_, i) => mk("Chat", "Deprecated", i)),
+  ...Array.from({ length: 5 }, (_, i) => mk("DTF", "Draft", i)),
+  ...Array.from({ length: 11 }, (_, i) => mk("XDiary", "Published", i)),
+];
+
+describe("Счётчики групп: всего и активных (класс «total ≠ контексты»)", () => {
+  it("группа считает всего и активных отдельно: Chat 21 = 5 активных + 16 Deprecated", () => {
+    const chat = groupByProject(items).find((g) => g.title === "Chat");
+    expect(chat.count).toBe(21);
+    expect(chat.active).toBe(5);
+  });
+
+  it("группа без Deprecated: всего = активных (DTF 5/5, XDiary 11/11)", () => {
+    const g = groupByProject(items);
+    expect(g.find((x) => x.title === "DTF")).toMatchObject({ count: 5, active: 5 });
+    expect(g.find((x) => x.title === "XDiary")).toMatchObject({ count: 11, active: 11 });
+  });
+
+  it("подгруппы тоже несут оба счётчика (проект с субдоменами)", () => {
+    const withSub = [
+      { ...mk("Shop", "Published", 1), subdomain: "billing" },
+      { ...mk("Shop", "Deprecated", 2), subdomain: "billing" },
+      { ...mk("Shop", "Published", 3), subdomain: "catalog" },
+    ];
+    const g = groupByProject(withSub)[0];
+    const billing = g.subgroups.find((s) => s.title === "billing");
+    expect(billing).toMatchObject({ count: 2, active: 1 });
+    const catalog = g.subgroups.find((s) => s.title === "catalog");
+    expect(catalog).toMatchObject({ count: 1, active: 1 });
+  });
+
+  it("НЕГАТИВНЫЙ КОНТРОЛЬ: пустой список не выдумывает групп и счётчиков", () => {
+    expect(groupByProject([])).toEqual([]);
+  });
+
+  it("статус сравнивается по канону: строчное 'deprecated' тоже не активно", () => {
+    const g = groupByProject([mk("X", "Published", 1), mk("X", "Deprecated", 2)]).find((x) => x.title === "X");
+    expect(g).toMatchObject({ count: 2, active: 1 });
+  });
+});
