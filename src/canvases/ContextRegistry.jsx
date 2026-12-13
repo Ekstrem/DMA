@@ -64,6 +64,11 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
   };
 
   const items = state.data?.items ?? [];
+  // ДЕМО отдельно от реестра (@LM 6907b9f5): владелец читает «Всего» как число РЕЕСТРА. Демо-набор —
+  // не реестровый документ, поэтому в «Всего» он не входит, а показывается отдельной пометкой.
+  const demoCount = items.filter((it) => it?.demo === true).length;
+  const registryItems = items.filter((it) => it?.demo !== true);
+  const registryTotal = Math.max((state.data?.total ?? 0) - demoCount, registryItems.length);
   const groups = groupByProject(items);
   // Пожелание владельца 2026-12-11: «смотрю субдомен DTF, остальные свёрнуты». Режим «один открыт».
   // Сворачиваем самый нижний уровень, который реально есть в данных: субдомены, если они заполнены
@@ -87,11 +92,11 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
     const cur = prev === "__auto" ? currentKey : prev;
     return cur === k ? null : k; // «один открыт»: закрыл — всё свёрнуто
   });
-  const total = state.data?.total ?? 0;
+
   // активные (не Deprecated) по загруженному списку — чтобы «Всего: 89» не читалось как 89 контекстов
-  const activeTotal = items.filter((it) => String(it?.status ?? "") !== "Deprecated").length;
+  const activeTotal = registryItems.filter((it) => String(it?.status ?? "") !== "Deprecated").length;
   // объявленные reuse-фикстуры приборов — отдельная категория в подписи (@AR ced25c7d)
-  const fixtureTotal = items.filter((it) => String(it?.status ?? "") !== "Deprecated" && it?._sourceFields?.["probe.reuse"] === true).length;
+  const fixtureTotal = registryItems.filter((it) => String(it?.status ?? "") !== "Deprecated" && it?._sourceFields?.["probe.reuse"] === true).length;
   const err = state.error;
 
   return (
@@ -261,7 +266,8 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
 
         {state.status === "ready" && (
           <div className="mt-2 flex justify-between text-xs text-slate-400">
-            <span data-registry-total>Всего: {formatGroupCount(total, activeTotal, fixtureTotal)}</span>
+            <span data-registry-total>Всего: {formatGroupCount(registryTotal, activeTotal, fixtureTotal)}</span>
+            {demoCount > 0 && <span data-registry-demo>{`(+ демо вне реестра: ${demoCount})`}</span>}
             {live && <span>Запись: доступность определяет шлюз (пробный POST)</span>}
           </div>
         )}
