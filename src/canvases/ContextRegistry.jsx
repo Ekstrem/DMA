@@ -70,6 +70,16 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
   // поддерживается, замер: index и ассет — max-age=600), поэтому класс «владелец до 10 минут видит старый
   // манифест» на Pages не устранить заголовками. Дешёвое лечение — печатать хеш ЗАГРУЖЕННОГО бандла:
   // «загружен BLOhgbo6 / ожидался ‹новый›» читается одной строкой и снимает спор «кэш или дефект».
+  // ИСТОЧНИК И ВРЕМЯ ДАННЫХ В БЕЙДЖЕ (@LM b04c6e77): владелец на Pages видит СНИМОК, а не реестр, поэтому
+  // его цифры отстают до следующего деплоя — «не вижу новый контекст» иначе повторяется как класс.
+  // Печатаем рядом с хешем сборки: «снимок от <ts>» либо «live, загружено <ts>».
+  const loadedAt = (() => {
+    const d = new Date();
+    return d.toISOString().slice(0, 16).replace("T", " ") + "Z";
+  })();
+  const sourceLabel = isLiveMode()
+    ? `live, загружено ${loadedAt}`
+    : `снимок от ${String(SNAPSHOT_META?.fetchedAt ?? "").slice(0, 16).replace("T", " ")}Z`;
   const buildTag = (() => {
     try {
       if (typeof document === "undefined") return "";
@@ -286,6 +296,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
             <span data-registry-rows>{`записей: ${registryTotal}`}</span>
             {fixtureTotal > 0 && <span data-registry-fixtures>{`(из них фикстур: ${fixtureTotal})`}</span>}
             {demoCount > 0 && <span data-registry-demo>{`(+ демо вне реестра: ${demoCount})`}</span>}
+            <span data-registry-source>{sourceLabel}</span>
             {buildTag && <span data-registry-build>{`сборка: ${buildTag}`}</span>}
             {live && <span>Запись: доступность определяет шлюз (пробный POST)</span>}
           </div>
