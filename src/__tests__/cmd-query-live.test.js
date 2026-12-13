@@ -58,14 +58,14 @@ describe("Command API live (по DTO, не по спеке)", () => {
     expect(res.next._apiStatus).toBe("Draft");
   });
 
-  it("Save: POST /{id}/draft с expectedVersion; publish/revise/deprecate — по своим путям", async () => {
+  it("Save: POST /{id}/draft с expectedRevision (ADR-005); publish/revise/deprecate — по своим путям", async () => {
     setLive();
     const calls = [];
     globalThis.fetch = vi.fn(async (url, init) => {
       calls.push({ url, body: init.body ? JSON.parse(init.body) : null });
       return ok({ commandApiId: DOC_ID, version: 2, status: "Draft", result: "Success", reasons: [] });
     });
-    const doc = { ...cmdState(), _apiId: DOC_ID, _apiVersion: 1 };
+    const doc = { ...cmdState(), _apiId: DOC_ID, _apiRevision: 1 };
     await executeCmdCommand("save", doc, { designId: DESIGN_ID });
     await executeCmdCommand("publish", doc, { designId: DESIGN_ID });
     await executeCmdCommand("revise", doc, { designId: DESIGN_ID });
@@ -76,7 +76,9 @@ describe("Command API live (по DTO, не по спеке)", () => {
       `/${DOC_ID}/revise`,
       `/${DOC_ID}/deprecate`,
     ]);
-    expect(calls[0].body.expectedVersion).toBe(1);
+    // ADR-005: на записи только expectedRevision; alias expectedVersion не отправляется
+    expect(calls[0].body.expectedRevision).toBe(1);
+    expect(calls[0].body.expectedVersion).toBeUndefined();
     expect(calls[3].body.reason).toBe("done");
   });
 
@@ -126,16 +128,17 @@ describe("Query API live (по DTO)", () => {
     expect(res.next._apiId).toBe(DOC_ID);
   });
 
-  it("Save: POST /{id}/draft с expectedVersion и apiVersion", async () => {
+  it("Save: POST /{id}/draft с expectedRevision (ADR-005) и apiVersion", async () => {
     setLive();
     const f = vi.fn(async () => ok({ queryApiId: DOC_ID, version: 2, status: "Draft", result: "Success", reasons: [] }));
     globalThis.fetch = f;
-    const doc = { ...queryState(), _apiId: DOC_ID, _apiVersion: 1 };
+    const doc = { ...queryState(), _apiId: DOC_ID, _apiRevision: 1 };
     await executeQueryCommand("save", doc, { designId: DESIGN_ID });
     const [url, init] = f.mock.calls[0];
     expect(url).toContain(`/${DOC_ID}/draft`);
     const body = JSON.parse(init.body);
-    expect(body.expectedVersion).toBe(1);
+    expect(body.expectedRevision).toBe(1);
+    expect(body.expectedVersion).toBeUndefined();
     expect(body.apiVersion).toBe("1.0.0");
   });
 

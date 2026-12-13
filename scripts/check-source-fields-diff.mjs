@@ -58,7 +58,8 @@ async function main() {
       id = doc.id;
       version = doc.version;
       if (String(doc.status) === "Published") {
-        const rev = await json(`${BASE}/${id}/revise`, { method: "POST", body: JSON.stringify({ expectedVersion: version }) });
+        // ADR-005 (@AR 91e822b0): на записи только expectedRevision, alias expectedVersion не возвращаем
+        const rev = await json(`${BASE}/${id}/revise`, { method: "POST", body: JSON.stringify({ expectedRevision: Number(doc.revision ?? doc.version) }) });
         if (!rev.ok) throw new Error(`Revise → ${rev.status}`);
         version = rev.body.version ?? version;
       }
@@ -85,9 +86,9 @@ async function main() {
             : { v: "?", field: "нет" };
     const normVersion = (v) => (v === undefined || v === null ? "?" : String(v));
     const revOf = (d) => (d?.revision !== undefined && d?.revision !== null ? Number(d.revision) : null); // легаси: поля нет
-    // ADR-005: ось конкурентности — expectedRevision; для документа СТАРОГО стенда (без revision) шлём прежний
-    // expectedVersion, иначе сервис отвергнет незнакомое поле. Выбор — по факту ответа, не «алиас».
-    const conc = (d, legacyVersion) => (revOf(d) !== null ? { expectedRevision: revOf(d) } : { expectedVersion: legacyVersion });
+    // ADR-005 (@AR 91e822b0): на записи ось одна — expectedRevision. Alias expectedVersion НЕ возвращаем;
+    // легаси-маппинг допускается только на ЧТЕНИИ (v7 → modelEdition 1.6 / revision 7).
+    const conc = (d) => ({ expectedRevision: revOf(d) });
     const totalRows = async () => {
       const f = await json(`${BASE}?page=1&pageSize=100`);
       const total = Number(f.body.total ?? 0);
@@ -111,7 +112,7 @@ async function main() {
     const rowsBefore = await totalRows();
 
     // 1) база: project=Chat (без неё сравнение цели бессмысленно — могло остаться с прошлого прогона)
-    const s1 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...body, sourceFields: { project: "Chat", ...MARK }, ...conc(before.body, version) }) });
+    const s1 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...body, sourceFields: { project: "Chat", ...MARK }, ...conc(before.body) }) });
     if (!s1.ok) throw new Error(`Save(база) → ${s1.status}: ${JSON.stringify(s1.body).slice(0, 140)}`);
     const g1 = await json(`${BASE}/${id}`);
     const baselineOk = g1.body?.sourceFields?.project === "Chat";
@@ -119,7 +120,7 @@ async function main() {
 
 
     // 2) цель: project=DTF, канон НЕ меняем
-    const s2 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...body, sourceFields: { project: "DTF", ...MARK }, ...conc(g1.body, s1.body.version ?? version) }) });
+    const s2 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...body, sourceFields: { project: "DTF", ...MARK }, ...conc(g1.body) }) });
     const g2 = await json(`${BASE}/${id}`);
     const applied = g2.body?.sourceFields?.project === "DTF";
     const mvA = mvOf(g2.body);
@@ -127,7 +128,7 @@ async function main() {
     const revAfter = revOf(g2.body);
     const hashAfter = sfHashOf(g2.body);
     // НЕГАТИВНЫЙ СЛУЧАЙ (ADR-005 §4): повторное сохранение ТЕХ ЖЕ аннотаций не должно менять sourceFieldsHash.
-    const s3 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...body, sourceFields: { project: "DTF", ...MARK }, ...conc(g2.body, s2.body.version ?? s1.body.version ?? version) }) });
+    const s3 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...body, sourceFields: { project: "DTF", ...MARK }, ...conc(g2.body) }) });
     const g3 = await json(`${BASE}/${id}`);
     const hashAfterRepeat = sfHashOf(g3.body);
     const rowsAfter = await totalRows();
