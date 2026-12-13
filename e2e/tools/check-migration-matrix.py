@@ -127,7 +127,7 @@ def main():
     phase = "after"
     save_path = None
     for arg in sys.argv[1:]:
-        if arg.startswith("--phase="):
+        if arg.startswith("--phase=") or arg.startswith("--mode="):
             phase = arg.split("=", 1)[1]
         if arg.startswith("--save="):
             save_path = arg.split("=", 1)[1]
@@ -329,8 +329,10 @@ def main():
         "sourceFields: «есть» = непустой, \"\" = пустой"
     )
 
-    # Критерий @AR 0c04de9b: сравниваем ФОРМУ (наличие, валидность, источник), а не значения.
-    # Значения между сервисами/контекстами не сравниваем никогда (разные документы — разные данные).
+    # Критерий @AR 88b11504: formchina норма — top-level contentHash обязателен у всех пяти
+    # (у Draft допустим null); publication.contentHash — ДОПОЛНИТЕЛЬНЫЙ снимок, его наличие
+    # или отсутствие расхождением НЕ является. Режимы (LM be48a309): before — legacy, exit 0;
+    # after — обязательные оси/валидность/единый источник, exit 1.
     REQUIRED_AFTER = ("modelEdition", "revision", "sourceFieldsHash")
     HASH_RE = re.compile(r"^[a-f0-9]{64}$")
 
@@ -350,12 +352,17 @@ def main():
                 elif name == "sourceFieldsHash" and not (isinstance(value, str) and HASH_RE.match(value)):
                     problems.append(f"форма: {service}.sourceFieldsHash={value!r} — не 64 hex")
         # источник одного и того же поля обязан совпадать: top vs pub — это разные контракты
-        for name in ("contentHash", "sourceFieldsHash", "modelEdition", "revision"):
+        # (для contentHash проверка снята @AR 88b11504: top обязателен, pub — не расхождение)
+        for name in ("modelEdition", "revision", "sourceFieldsHash"):
             sources = {s: form_of(s, name)[1] for s in ("Command", "Query")}
             if len({v for v in sources.values() if v}) > 1:
                 problems.append(f"форма: источник {name} различается по сервисам: {sources}")
-            if name in ("contentHash",) and any(v is None for v in sources.values()):
-                problems.append(f"форма: {name} отсутствует у {[s for s, v in sources.items() if v is None]}")
+        for service in ("Command", "Query"):
+            value, source = form_of(service, "contentHash")
+            if source != "top":
+                problems.append(
+                    f"форма: {service}.contentHash не на верхнем уровне ({'в publication' if source == 'pub' else 'отсутствует'}) — top-level обязателен по схемам"
+                )
     elif phase == "before":
         for service in ("Command", "Query"):
             if service in axis_seen.get("modelEdition", []):
