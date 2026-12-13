@@ -15,7 +15,7 @@ const SRC = readFileSync(new URL("../canvases/ContextRegistry.jsx", import.meta.
 describe("Витрина: главное число — контексты, записи вторичны", () => {
   it("печатает «Контекстов: N» и отдельно «записей: M»", () => {
     expect(SRC).toMatch(/data-registry-total>\s*Контекстов:\s*\{activeTotal\}/);
-    expect(SRC).toMatch(/data-registry-rows>\s*\{`записей: \$\{registryTotal\}`\}/);
+    expect(SRC).toMatch(/data-registry-rows>\s*\{`записей: \$\{registryTotal\}/); // подпись может уточняться («включая историю проб»)
   });
 
   it("МУТАЦИЯ: «Всего: registryTotal» больше не главное число", () => {
