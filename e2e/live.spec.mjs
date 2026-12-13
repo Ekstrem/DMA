@@ -111,16 +111,21 @@ test("live: реестр — группы, «Контекстов: 53», «за�
   await expect(page.getByText("preview · live")).toBeVisible();
   // PR #110 (@LM b04c6e77): главное число витрины — КОНТЕКСТЫ, записи реестра вторичной строкой.
   // Оба числа задаются env: рост контекстов = забытая проба, рост записей = реальные данные/Deprecated.
-  const expectActive = Number(process.env.E2E_EXPECT_ACTIVE || "53");
-  await expect(page.getByText(`Контекстов: ${expectActive}`, { exact: true })).toBeVisible({
-    timeout: 25000,
-  });
+  // PR #122 + зачистка пробы (@DO b8591958): реестр меняется, поэтому жёсткое число — только из env.
+  // Без env печатаем факт и проверяем отношение «записей ≥ контекстов» + минимум контекстов.
+  const expectActive = process.env.E2E_EXPECT_ACTIVE;
+  const contextLine = page.getByText(/^Контекстов: \d+$/).first();
+  await expect(contextLine).toBeVisible({ timeout: 25000 });
+  const contexts = Number(/(\d+)/.exec(await contextLine.innerText())?.[1] ?? "0");
+  if (expectActive) {
+    expect(contexts, "контекстов").toBe(Number(expectActive));
+  } else {
+    expect(contexts, "контекстов (минимум)").toBeGreaterThanOrEqual(40);
+  }
   const recordsLine = await page.getByText(/^записей: \d+/).first().innerText();
   const records = Number(/(\d+)/.exec(recordsLine)?.[1] ?? "0");
-  console.log(`витрина: ${recordsLine} (контекстов ${expectActive})`);
-  // PR #122: по умолчанию в списке только активные, Deprecated — в свёрнутой «Истории проб»,
-  // поэтому записей может быть РАВНО контекстам; критерий — «записей ≥ контекстов».
-  expect(records, "записей реестра не меньше активных").toBeGreaterThanOrEqual(expectActive);
+  console.log(`витрина: ${recordsLine} (контекстов ${contexts})`);
+  expect(records, "записей реестра не меньше активных").toBeGreaterThanOrEqual(contexts);
   const bundle = await page.evaluate(() => {
     const s = Array.from(document.querySelectorAll("script[src]")).map((n) => n.getAttribute("src"));
     return s.find((u) => u && u.includes("assets/index-")) || "—";
@@ -137,7 +142,7 @@ test("live: реестр — группы, «Контекстов: 53», «за�
   await expect(page.getByText(/EShop\d+/)).toBeVisible();
   // детектор забытых проб (@LM b167cb98): повторный заход не должен менять число контекстов
   await page.reload();
-  await expect(page.getByText(`Контекстов: ${expectActive}`, { exact: true })).toBeVisible({
+  await expect(page.getByText(`Контекстов: ${contexts}`, { exact: true })).toBeVisible({
     timeout: 25000,
   });
 });
