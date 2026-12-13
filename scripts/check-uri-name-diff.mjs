@@ -71,7 +71,8 @@ try {
     if (!r.ok) throw new Error(`${label}: Save → ${r.status}: ${JSON.stringify(rj).slice(0, 180)}`);
     const g = await (await fetch(`${BASE}/${id}`, { headers: H })).json();
     const got = g?.[field];
-    const applied = got === to;
+    // строки сравниваем как строки, объекты (sourceFields) — по содержимому, а не по ссылке
+    const applied = typeof to === "string" ? got === to : JSON.stringify(got ?? null) === JSON.stringify(to);
     console.log(`uri-name-diff: [${label}] Start v${sj.version} → Save v${rj.version ?? "?"} | GET ${field}=${JSON.stringify(got)} | ожидалось ${JSON.stringify(to)} → ${applied ? "применено" : "NOOP (потеряно)"}`);
     results.push({ label, field, applied });
     return applied;
@@ -81,12 +82,15 @@ try {
   await scenario("uriName", "uriName", "probe-uri", "probe-uri-v2");
   // B. noEndpointsReason — документ БЕЗ эндпоинтов (канон a41949b: пустота допустима с явной причиной)
   await scenario("noEndpointsReason", "noEndpointsReason", "probe: reason one", "probe: reason two", { endpoints: [] });
+  // C. sourceFields — ТРЕТИЙ элемент фикса (@AR 25c61f24): editable_hash Command не включает sourceFields,
+  // поэтому даже изменённые аннотации не делают save «ненулевым» — правка теряется молча.
+  await scenario("sourceFields", "sourceFields", { probe: "one" }, { probe: "two" });
 
   const allApplied = results.every((r) => r.applied);
   exitCode = allApplied ? 0 : 1;
   console.log(allApplied
-    ? "uri-name-diff: OK — оба поля пробы применяются (фикс на стенде есть)"
-    : `uri-name-diff: NOOP — потеряны поля: ${results.filter((r) => !r.applied).map((r) => r.label).join(", ")} (@AR dba102c3 подтверждён на стенде)`);
+    ? "uri-name-diff: OK — все поля пробы применяются (фикс на стенде есть)"
+    : `uri-name-diff: NOOP — потеряны поля: ${results.filter((r) => !r.applied).map((r) => r.label).join(", ")} (класс noop-save, @AR dba102c3/25c61f24 подтверждён на стенде)`);
 } catch (e) {
   console.error(`uri-name-diff: ЗОНД НЕ ВЫПОЛНЕН — ${e.message}`);
   exitCode = 2;
