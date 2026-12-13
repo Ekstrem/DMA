@@ -279,7 +279,12 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
 
         {state.status === "ready" && (
           <div className="mt-2 flex justify-between text-xs text-slate-400">
-            <span data-registry-total>Всего: {formatGroupCount(registryTotal, activeTotal, fixtureTotal)}</span>
+            {/* ГЛАВНОЕ ЧИСЛО — КОНТЕКСТЫ (@AR a61e9a20): владелец читает «Всего» как число документов, а
+                total считает ЗАПИСИ (designId × apiVersion) и включает Deprecated — после каждой пробы он
+                растёт навсегда (§9b). Поэтому главным печатаем число активных контекстов, записи — вторично. */}
+            <span data-registry-total>Контекстов: {activeTotal}</span>
+            <span data-registry-rows>{`записей: ${registryTotal}`}</span>
+            {fixtureTotal > 0 && <span data-registry-fixtures>{`(из них фикстур: ${fixtureTotal})`}</span>}
             {demoCount > 0 && <span data-registry-demo>{`(+ демо вне реестра: ${demoCount})`}</span>}
             {buildTag && <span data-registry-build>{`сборка: ${buildTag}`}</span>}
             {live && <span>Запись: доступность определяет шлюз (пробный POST)</span>}
