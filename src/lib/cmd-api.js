@@ -211,7 +211,7 @@ const ENGINE_CFG = {
   stateKeyOf: { apiVersion: "_apiVersionKey" },
   newId: () => crypto.randomUUID(),
   docOf: (x) => {
-    const { designId, apiVersion, commandApiId, expectedVersion, version, status, reason, ...rest } = x;
+    const { designId, apiVersion, commandApiId, expectedVersion, expectedRevision, expectedSourceFieldsHash, version, status, reason, ...rest } = x; // оси конкурентности в документ не входят
     return rest;
   },
   fingerprintIgnore: ["sourceResponseDto"],
@@ -393,7 +393,7 @@ async function liveCmdCommand(kind, cmd, { designId, reason }) {
   const id = cmd._apiId;
   // ADR-005 (@AR 91e822b0): ось конкурентности — ТОЛЬКО expectedRevision. Alias expectedVersion не возвращаем:
   // легаси-маппинг допускается лишь на ЧТЕНИИ (v7 → modelEdition 1.6 / revision 7), не на записи.
-  const concurrent = { expectedRevision: cmd._apiRevision };
+  const concurrent = { expectedRevision: cmd._apiRevision ?? cmd._apiVersion }; // легаси-чтение: состояние без revision
   if (kind === "start") {
     if (!designId) throw new CommandError(0, "Нет designId — выберите контекст во вкладке 0");
     const r = await liveJson("POST", "", { designId, ...doc, ...extra, responseDto });

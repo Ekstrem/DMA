@@ -76,6 +76,9 @@ export function createCommandEngine(cfg, store = createMockStore()) {
     ...cfg.designOf(d),
     [cfg.idField]: cfg.idOf(d),
     version: d.version,
+    // ADR-005: мок отдаёт те же оси, что и канон, — иначе клиент «зелёный» здесь и падает на живом сервисе.
+    revision: d.revision,
+    modelEdition: d.modelEdition,
     status: d.status,
     result: "Success",
     reasons: [],
@@ -101,8 +104,11 @@ export function createCommandEngine(cfg, store = createMockStore()) {
     if (!d) throw new CommandError(404, `${cfg.noun} not found`);
     return d;
   };
+  // ADR-005 §4: ось конкурентности — revision. Мок обязан говорить на том же языке, что и канон,
+  // иначе клиент «зелёный» в моке и падает на живом сервисе (это и ловил canon-parity).
+  const revOf = (d) => (d.revision !== undefined && d.revision !== null ? d.revision : d.version);
   const stale = (d, expected) => {
-    if (expected !== d.version) throw new CommandError(409, "ExpectedVersion conflict");
+    if (expected !== revOf(d)) throw new CommandError(409, "ExpectedRevision conflict");
   };
 
   return {
@@ -118,7 +124,7 @@ export function createCommandEngine(cfg, store = createMockStore()) {
           if (cfg.identityOf(d) === identity) throw new CommandError(409, `Duplicate ${cfg.identityLabel}`, { correlationId });
         }
         // Идентичность (designId и все поля designOf) всегда сохраняется в документе и не проходит через docOf
-        const { designId, expectedVersion, ...rest } = request;
+        const { designId, expectedRevision, expectedVersion, ...rest } = request; // expectedVersion — только legacy-чтение
         const identityFields = cfg.designOf(request);
         const d = {
           ...cfg.docOf(rest),
@@ -141,9 +147,9 @@ export function createCommandEngine(cfg, store = createMockStore()) {
     },
 
     saveDraft(id, request, { correlationId = null } = {}) {
-      return withCorrelation(correlationId, `save:${id}:${request.expectedVersion}:${canonicalJson(request)}`, () => {
+      return withCorrelation(correlationId, `save:${id}:${request.expectedRevision}:${canonicalJson(request)}`, () => {
         const d = get(id);
-        stale(d, request.expectedVersion);
+        stale(d, request.expectedRevision);
         if (d.status !== "Draft") throw new CommandError(400, `SaveDraft is not allowed in ${d.status}`);
         const next = cfg.docOf(request);
         // Серверная нормализация входа (например, вывод viewKey из tableName) — до сравнения no-op
@@ -164,45 +170,45 @@ export function createCommandEngine(cfg, store = createMockStore()) {
           if (reasons.length) throw new CommandError(400, `${cfg.noun} draft rejected`, { reasons });
         }
         Object.assign(d, next);
-        d.version += 1;
+        d.revision = revOf(d) + 1; d.version = (d.version ?? 0) + 1; // revision — ось конкуренции, version — legacy-отображение
         return ok(d);
       });
     },
 
     publish(id, request, { correlationId = null } = {}) {
-      return withCorrelation(correlationId, `publish:${id}:${request.expectedVersion}`, () => {
+      return withCorrelation(correlationId, `publish:${id}:${request.expectedRevision}`, () => {
         const d = get(id);
-        stale(d, request.expectedVersion);
+        stale(d, request.expectedRevision);
         if (d.status !== "Draft") throw new CommandError(400, `Publish is not allowed in ${d.status}`);
         if (cfg.validatePublish) {
           const reasons = cfg.validatePublish(d);
           if (reasons.length) throw new CommandError(400, `${cfg.noun} is not publishable`, { reasons });
         }
         d.status = "Published";
-        d.version += 1;
+        d.revision = revOf(d) + 1; d.version = (d.version ?? 0) + 1; // revision — ось конкуренции, version — legacy-отображение
         return ok(d);
       });
     },
 
     revise(id, request, { correlationId = null } = {}) {
-      return withCorrelation(correlationId, `revise:${id}:${request.expectedVersion}`, () => {
+      return withCorrelation(correlationId, `revise:${id}:${request.expectedRevision}`, () => {
         const d = get(id);
-        stale(d, request.expectedVersion);
+        stale(d, request.expectedRevision);
         if (d.status !== "Published") throw new CommandError(400, `Revise is not allowed in ${d.status}`);
         d.status = "Draft";
-        d.version += 1;
+        d.revision = revOf(d) + 1; d.version = (d.version ?? 0) + 1; // revision — ось конкуренции, version — legacy-отображение
         return ok(d);
       });
     },
 
     deprecate(id, request, { correlationId = null } = {}) {
-      return withCorrelation(correlationId, `deprecate:${id}:${request.expectedVersion}:${request.reason ?? ""}`, () => {
+      return withCorrelation(correlationId, `deprecate:${id}:${request.expectedRevision}:${request.reason ?? ""}`, () => {
         const d = get(id);
-        stale(d, request.expectedVersion);
+        stale(d, request.expectedRevision);
         if (!["Draft", "Published"].includes(d.status)) throw new CommandError(400, `Deprecate is not allowed in ${d.status}`);
         d.status = "Deprecated";
         d.reason = request.reason ?? null;
-        d.version += 1;
+        d.revision = revOf(d) + 1; d.version = (d.version ?? 0) + 1; // revision — ось конкуренции, version — legacy-отображение
         return ok(d);
       });
     },
@@ -222,11 +228,13 @@ export async function runCommand(engine, kind, state, { writeEnabled = true, rea
     response = engine.start(state.__startRequest, { correlationId });
   } else {
     if (!state._apiId) throw new CommandError(0, "Документ ещё не создан на сервере — сначала Start");
-    if (state._apiVersion === undefined || state._apiVersion === null) throw new CommandError(0, "Нет version загруженного документа");
+    // ADR-005: ось конкурентности — revision (у документа есть modelEdition как версия, но конкуренция на revision)
+    const revisionOfState = state._apiRevision ?? state._apiVersion;
+    if (revisionOfState === undefined || revisionOfState === null) throw new CommandError(0, "Нет revision загруженного документа");
     const id = state._apiId;
-    const req = { expectedVersion: state._apiVersion };
+    const req = { expectedRevision: revisionOfState };
     switch (kind) {
-      case "save": response = engine.saveDraft(id, { ...state.__saveRequest, expectedVersion: state._apiVersion }, { correlationId }); break;
+      case "save": response = engine.saveDraft(id, { ...state.__saveRequest, expectedRevision: revisionOfState }, { correlationId }); break;
       case "publish": response = engine.publish(id, req, { correlationId }); break;
       case "revise": response = engine.revise(id, req, { correlationId }); break;
       case "deprecate": response = engine.deprecate(id, { ...req, reason }, { correlationId }); break;

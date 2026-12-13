@@ -344,7 +344,7 @@ const ENGINE_CFG = {
   stateKeyOf: { apiVersion: "_apiVersionKey" },
   newId: () => crypto.randomUUID(),
   docOf: (x) => {
-    const { designId, apiVersion, queryApiId, expectedVersion, version, status, reason, ...rest } = x;
+    const { designId, apiVersion, queryApiId, expectedVersion, expectedRevision, expectedSourceFieldsHash, version, status, reason, ...rest } = x;
     return rest;
   },
   fingerprintIgnore: [],
@@ -510,7 +510,7 @@ async function liveQueryCommand(kind, q, { designId, reason }) {
   const doc = queryStateToDocument(q);
   const id = q._apiId;
   // ADR-005: на записи только expectedRevision (alias expectedVersion не отправляем)
-  const concurrent = { expectedRevision: q._apiRevision };
+  const concurrent = { expectedRevision: q._apiRevision ?? q._apiVersion }; // легаси-чтение: состояние без revision
   if (kind === "start") {
     if (!designId) throw new CommandError(0, "Нет designId — выберите контекст во вкладке 0");
     const r = await liveJson("POST", "", { designId, ...doc });
