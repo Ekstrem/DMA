@@ -44,10 +44,13 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
     await expect(page.getByRole("button", { name: "⚙" })).toBeVisible();
   });
 
-  test("метка snapshot-режима: snapshot · <дата> · <N>; live-метки нет", async ({ page }) => {
+  test("метка режима: источник и время снимка (старый «snapshot · дата · N» тоже принимается)", async ({ page }) => {
     await page.goto("/");
-    const label = page.getByText(/^snapshot · \d{4}-\d{2}-\d{2} · \d+$/);
-    await expect(label).toBeVisible();
+    // @LM b04c6e77: бейдж обязан печатать ИСТОЧНИК и ВРЕМЯ; принимаем обе формы
+    const label = page.getByText(
+      /(snapshot · \d{4}-\d{2}-\d{2} · \d+)|(снимок от \d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})/,
+    );
+    await expect(label.first()).toBeVisible();
     await expect(page.getByText("preview · live")).toHaveCount(0);
   });
 
@@ -56,19 +59,24 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
     await expect(page.getByText("⚠ снимок устарел · статусы не актуальны")).toHaveCount(0);
   });
 
-  test("таблица: заголовки столбцов и счётчик «Всего: N»", async ({ page }) => {
+  test("таблица: заголовки столбцов и два числа итога («Контекстов: N», «записей: M»)", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByText("Всего:", { exact: false })).toBeVisible();
+    // PR #110: главное число витрины — КОНТЕКСТЫ, записи реестра — вторичной строкой
+    await expect(page.getByText(/^Контекстов: \d+$/).first()).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/^записей: \d+$/).first()).toBeVisible();
     await expect(page.getByText("Реестр пуст")).toHaveCount(0);
   });
 
   test("поиск по имени фильтрует реестр", async ({ page }) => {
     await page.goto("/");
-    const totalCell = page.getByText(/^Всего: \d+/).first();
+    const totalCell = page.getByText(/^Контекстов: \d+$/).first();
     await expect(totalCell).toBeVisible({ timeout: 15000 });
     const before = await totalCell.innerText();
     await page.getByPlaceholder("Поиск по имени (q)…").fill("имя-которого-нет-в-реестре-xyz");
-    await expect(page.getByText(/^Всего: 0( \(активных 0)?/).first()).toBeVisible({ timeout: 10000 });
+    // после фильтра: либо «Контекстов: 0», либо явное «Реестр пуст» — принимаем обе формы
+    await expect(
+      page.getByText(/^Контекстов: 0$/).or(page.getByText("Реестр пуст")).first(),
+    ).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(before)).toBeHidden();
   });
 });

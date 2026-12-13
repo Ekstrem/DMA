@@ -28,7 +28,8 @@ test("live: реестр через Gravitee — метка preview · live, ж�
   );
   await page.goto("");
   await expect(page.getByText("preview · live")).toBeVisible();
-  await expect(page.getByText(/^Всего: [1-9]\d*( \(активных \d+)?/)).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/^Контекстов: \d+$/).first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/^записей: \d+$/).first()).toBeVisible({ timeout: 20000 });
   // в live внизу есть пометка о пробе записи
   await expect(page.getByText("Запись: доступность определяет шлюз (пробный POST)")).toBeVisible();
 });
@@ -77,8 +78,8 @@ test("live: клиент листает реестр кусками ≤100 и н
   });
   await page.goto("");
   await expect(page.getByText("preview · live")).toBeVisible();
-  const expectTotal = Number(process.env.E2E_EXPECT_TOTAL || "104");
-  await expect(page.getByText(/^Всего: [1-9]\d{2,} \(активных \d+/)).toBeVisible({ timeout: 25000 });
+  const expectTotal = Number(process.env.E2E_EXPECT_RECORDS || "107");
+  await expect(page.getByText(/^Контекстов: \d+$/).first()).toBeVisible({ timeout: 25000 });
   await page.waitForTimeout(1500);
   const tooBig = listCalls.filter((c) => Number(c.pageSize) > 100);
   const bad = listCalls.filter((c) => c.status === 400);
@@ -108,12 +109,17 @@ test("live: реестр — шесть групп, «Всего: N (актив�
   );
   await page.goto("");
   await expect(page.getByText("preview · live")).toBeVisible();
-  // итог реестра: ДВА числа (@LM f5954106 / @AR a61e9a20) — «всего = записи», «активных = контексты».
-  // active задаётся env (по умолчанию 53 после уборки probe), total проверяем как 3-значное >=100.
+  // PR #110 (@LM b04c6e77): главное число витрины — КОНТЕКСТЫ, записи реестра вторичной строкой.
+  // Оба числа задаются env: рост контекстов = забытая проба, рост записей = реальные данные/Deprecated.
   const expectActive = process.env.E2E_EXPECT_ACTIVE || "53";
-  await expect(
-    page.getByText(new RegExp(`^Всего: [1-9]\\d{2,} \\(активных ${expectActive}`)),
-  ).toBeVisible({ timeout: 25000 });
+  const minRecords = Number(process.env.E2E_MIN_RECORDS || "100");
+  await expect(page.getByText(`Контекстов: ${expectActive}`, { exact: true })).toBeVisible({
+    timeout: 25000,
+  });
+  const recordsLine = await page.getByText(/^записей: \d+/).first().innerText();
+  const records = Number(/(\d+)/.exec(recordsLine)?.[1] ?? "0");
+  console.log(`витрина: ${recordsLine} (контекстов ${expectActive})`);
+  expect(records, "записей реестра").toBeGreaterThanOrEqual(minRecords);
   const bundle = await page.evaluate(() => {
     const s = Array.from(document.querySelectorAll("script[src]")).map((n) => n.getAttribute("src"));
     return s.find((u) => u && u.includes("assets/index-")) || "—";
@@ -128,6 +134,11 @@ test("live: реестр — шесть групп, «Всего: N (актив�
   }
   // EShop — конкретный факт, который ломался при pageSize без цикла по total
   await expect(page.getByText(/EShop\d+/)).toBeVisible();
+  // детектор забытых проб (@LM b167cb98): повторный заход не должен менять число контекстов
+  await page.reload();
+  await expect(page.getByText(`Контекстов: ${expectActive}`, { exact: true })).toBeVisible({
+    timeout: 25000,
+  });
 });
 
 test("live: проба записи — плашка панели отражает фактический ответ шлюза, не догадку", async ({ page }) => {
@@ -149,4 +160,6 @@ test("live: проба записи — плашка панели отражае
     .poll(async () => (await writeVerdict()) || (await save.isEnabled()), { timeout: 15000 })
     .toBe(true);
 });
+
+
 
