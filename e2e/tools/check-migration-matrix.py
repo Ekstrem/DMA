@@ -116,13 +116,18 @@ def get_json(path, key):
         url, headers={"Accept": "application/json", "X-Gravitee-Api-Key": key}
     )
     ctx = ssl.create_default_context()
-    try:
-        with urllib.request.urlopen(req, timeout=30, context=ctx) as resp:
-            return json.loads(resp.read().decode("utf-8")), None
-    except urllib.error.HTTPError as exc:
-        return None, f"HTTP {exc.code}"
-    except Exception as exc:  # noqa: BLE001 - любая сетевая ошибка = «не смог посмотреть»
-        return None, str(exc)
+    last_err = None
+    for _attempt in range(2):  # один ретрай: транзиентный обрыв не должен выглядеть дефектом
+        try:
+            with urllib.request.urlopen(req, timeout=30, context=ctx) as resp:
+                return json.loads(resp.read().decode("utf-8")), None
+        except urllib.error.HTTPError as exc:
+            last_err = f"HTTP {exc.code}"
+            if exc.code < 500:
+                break  # 4xx не ретраим: это ответ, а не сбой
+        except Exception as exc:  # noqa: BLE001 - любая сетевая ошибка = «не смог посмотреть»
+            last_err = str(exc)
+    return None, last_err
 
 
 def short_context(source_ref):
