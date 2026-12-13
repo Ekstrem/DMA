@@ -16,7 +16,7 @@ import { createRegistryController, INITIAL_TAB, TAB_ORDER, EXPORT_TARGET } from 
 import { saveCanvas, executeCommand, bcSaveBlockers } from "./lib/commands-api";
 import { saveMaterializedView, executeMvCommand, publishBlockers, mvStateToDocument, materializedViewOpenApi, loadMvByDesignLive } from "./lib/mv-api";
 import { saveAggregateDesign, executeAggCommand } from "./lib/agg-api";
-import { saveCommandApi, executeCmdCommand, cmdStateToDocument, commandApiOpenApi } from "./lib/cmd-api";
+import { saveCommandApi, executeCmdCommand, cmdStateToDocument, commandApiOpenApi, commandPublishBlockers } from "./lib/cmd-api";
 import { saveQueryApi, executeQueryCommand, queryPublishBlockers, queryDraftBlockers, queryStateToDocument, queryApiOpenApi } from "./lib/query-api";
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
 import { aggStateFromSnapshot } from "./lib/agg-from-snapshot";
@@ -303,6 +303,8 @@ export default function App({ initialTab = INITIAL_TAB }) {
               extra={<ApiContractPanel loadMv={liveOn() && designId ? () => loadMvByDesignLive(designId) : null} openapi={commandApiOpenApi(cmdStateToDocument(cmd))} docLabel="Command API" fileName="command-api.openapi.json" liveBase={liveOn() ? liveBase("command-apis") : ""} openapiPath={cmd._apiId ? `/${cmd._apiId}/openapi` : "/{id}/openapi"} liveHint={liveOn() ? "сначала сохраните документ — живая спека отдаётся по {id}" : "живой источник доступен при настроенном шлюзе"} loadLive={liveOn() && cmd._apiId ? () => liveJson("command-apis", "GET", `/${cmd._apiId}/openapi`, undefined, CommandError) : null} />}
               onSave={applyCmdCommand("save")}
               onPublish={applyCmdCommand("publish")}
+              // FE-023: блокеры публикации по канону — «≥1 endpoint ИЛИ явная причина отсутствия»
+              publishBlockers={commandPublishBlockers}
               onRevise={applyCmdCommand("revise")}
               onDeprecate={(reason) => applyCmdCommand("deprecate", { reason })()}
               showToast={showToast}

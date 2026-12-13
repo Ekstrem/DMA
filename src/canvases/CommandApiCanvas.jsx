@@ -1,7 +1,10 @@
 import { Section, Input, TextArea, DynTable } from "../components";
+import { uriNameError, previewRoutes } from "../lib/cmd-api";
 
 export default function CommandApiCanvas({ data, setData }) {
   const set = (key) => (val) => setData({ ...data, [key]: val });
+  // FE-023: причина отсутствия эндпоинтов имеет смысл только когда эндпоинтов нет
+  const hasEndpoints = (data.endpoints ?? []).some((e) => String(e?.uri ?? "").trim() || String(e?.command ?? "").trim());
 
   return (
     <div className="grid grid-cols-3 gap-3">
@@ -26,22 +29,46 @@ export default function CommandApiCanvas({ data, setData }) {
           </div>
         </div>
         {/*
-          Шестой SHA (@MRD ee13e55) добавил к Command два поля, которые сервис отдаёт, но форма не редактирует:
-          uriName (маршрут публикации) и noEndpointsReason (почему у документа нет эндпоинтов). После миграции
-          @AR 12 контекстов Published несут эти поля — без отображения они невидимы в интерфейсе. Показываем
-          только ЧТЕНИЕ: правка uriName — отдельная задача по контракту @AR; Save переносит поля без потерь
-          (PR #63: _preserved «явное → сохранённое → не отправлять»).
+          FE-023: поля шестого SHA стали РЕДАКТИРУЕМЫМИ (канон 3-command-api §«uriName» разрешает правку при
+          Start/Revise). uriName — slug, выведенный из реального маршрута; показываем предпросмотр итогового
+          маршрута по реальным endpoints, чтобы правка не была «вслепую». noEndpointsReason доступен ТОЛЬКО
+          когда эндпоинтов нет: иначе поле скрыто (объявление отсутствия при наличии эндпоинтов — противоречие).
         */}
-        {data._preserved?.uriName && (
-          <div className="mt-1 text-xs text-slate-500" data-field="uriName-readonly">
-            маршрут публикации: <span className="font-mono text-slate-700">/api/v1/…/{String(data._preserved.uriName)}</span>
+        <div className="mt-2 space-y-1">
+          <label className="block text-xs text-slate-500" htmlFor="cmd-uri-name">slug маршрута (uriName)</label>
+          <div className="w-56">
+            <Input
+              id="cmd-uri-name"
+              data-field="uriName-input"
+              value={data.uriName ?? ""}
+              onChange={set("uriName")}
+              placeholder="необязательно, напр. apple-health"
+            />
           </div>
-        )}
-        {data._preserved?.noEndpointsReason && (
-          <div className="mt-1 text-xs text-amber-700" data-field="noEndpointsReason-readonly">
-            без эндпоинтов: {String(data._preserved.noEndpointsReason)}
+          {uriNameError(data.uriName) && (
+            <div className="text-xs text-rose-600" data-field="uriName-error">{uriNameError(data.uriName)}</div>
+          )}
+          <div className="text-xs text-slate-500" data-field="route-preview">
+            маршрут: {previewRoutes(data).join(" · ")}
           </div>
-        )}
+          {hasEndpoints ? (
+            <div className="text-xs text-slate-400" data-field="noEndpointsReason-hidden">
+              причина отсутствия эндпоинтов не нужна: эндпоинты объявлены
+            </div>
+          ) : (
+            <div className="space-y-1">
+              <label className="block text-xs text-slate-500" htmlFor="cmd-no-endpoints">причина отсутствия эндпоинтов (noEndpointsReason)</label>
+              <TextArea
+                id="cmd-no-endpoints"
+                data-field="noEndpointsReason-input"
+                value={data.noEndpointsReason ?? ""}
+                onChange={set("noEndpointsReason")}
+                rows={2}
+                placeholder="напр. read-only: команд записи нет"
+              />
+            </div>
+          )}
+        </div>
       </Section>
       <Section title="Response DTO (единый для всех команд)" color="slate" span={2} hint="HTTP 200/400/404">
         <TextArea value={data.responseDto} onChange={set("responseDto")} rows={4} />

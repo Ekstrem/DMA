@@ -131,6 +131,11 @@ export function detailToCmdState(d) {
       return { _id: uid(), name: r.name ?? "", fields: confirmed || fields, voCorrelation };
     }),
     responseDto: d.sourceResponseDto ?? "",
+    // FE-023: те же поля теперь РЕДАКТИРУЕМЫЕ (канон разрешает правку при Start/Revise), поэтому попадают
+    // в форму как значения; _preserved остаётся страховкой переноса для документов, где поле есть,
+    // а форма его не отображает (например noEndpointsReason при непустых endpoints — скрыт по канону).
+    uriName: d.uriName ?? "",
+    noEndpointsReason: d.noEndpointsReason ?? "",
     // FE-021-класс (2026-12-13): после миграции @AR документы несут uriName/noEndpointsReason/документный
     // sourceFields. Форма их не редактирует, но ОБЯЗАНА вернуть при Save — иначе сохранение из UI
     // сотрёт данные миграции (сервис применяет присланный документ). Держим как есть, без fallback.
@@ -140,6 +145,54 @@ export function detailToCmdState(d) {
       sourceFields: d.sourceFields ?? null,
     },
   };
+}
+
+/* ── Контракт uriName / noEndpointsReason (FE-023, канон 3-command-api §«uriName») ─────── */
+
+/** Slug маршрута: строчные латинские, цифры и дефис, 1..60 символов, первый — не дефис. */
+export const URI_NAME_RE = /^[a-z0-9][a-z0-9-]{0,59}$/;
+
+/** Валидация uriName для формы: пусто — допустимо (сервис выведет из contextName), иначе по канону. */
+export function uriNameError(value) {
+  const v = String(value ?? "").trim();
+  if (!v) return ""; // пусто = не задаём slug, сервис возьмёт contextName
+  if (!URI_NAME_RE.test(v)) return "slug: только a-z, 0-9 и дефис, 1–60 символов, первый символ не дефис";
+  return "";
+}
+
+/** Итоговый маршрут по реальным endpoints документа: slug (если задан) или contextName. */
+export function previewRoutes(cmd) {
+  const slug = String(cmd?.uriName ?? "").trim();
+  const ctx = String(cmd?.contextName ?? "").trim();
+  const base = slug || ctx.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "<context>";
+  const major = String(cmd?.version ?? "1").split(".")[0] || "1";
+  const endpoints = (cmd?.endpoints ?? []).filter((e) => String(e?.uri ?? "").trim());
+  if (!endpoints.length) return [`/api/v${major}/${base}`];
+  return endpoints.map((e) => {
+    const uri = String(e.uri);
+    const m = uri.match(/^\/api\/v(\d+)\/([^/?]+)(.*)$/);
+    return m ? `/api/v${m[1]}/${base}${m[3]}` : uri;
+  });
+}
+
+/**
+ * Блокеры ПУБЛИКАЦИИ Command (FE-023, критерий 3): канон требует «≥1 endpoint ИЛИ явная причина».
+ * Правило действует только для нового/пустого документа: если endpoints пуст И причины нет — Publish
+ * заблокирован с объяснением; причина задана — блокера нет. Правка НЕ блокирует сохранение черновика.
+ */
+export function commandPublishBlockers(cmd) {
+  const endpoints = (cmd?.endpoints ?? []).filter((e) => String(e?.uri ?? "").trim() || String(e?.command ?? "").trim());
+  const reason = String(cmd?.noEndpointsReason ?? "").trim();
+  const blockers = [];
+  if (endpoints.length === 0 && !reason) {
+    blockers.push("Публикация невозможна: нет ни одного эндпоинта и не указана причина отсутствия (noEndpointsReason). Заполните эндпоинт или объявите причину.");
+  }
+  if (endpoints.length === 0 && reason && reason.length < 10) {
+    blockers.push("Причина отсутствия эндпоинтов слишком короткая — опишите, почему команд записи нет (не короче 10 символов).");
+  }
+  const ue = uriNameError(cmd?.uriName);
+  if (ue) blockers.push(`uriName невалиден — ${ue}`);
+  return blockers;
 }
 
 /* ── Мок: authoring-команды + read-side ────────────────────────── */
