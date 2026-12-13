@@ -171,7 +171,10 @@ def matrix_for_type(tkey, key, dtf_ctx, phase):
                 problems.append(f"форма {tkey}.{ctx}: modelEdition={show(me)} — не MAJOR.MINOR")
             if not (isinstance(rev, int) and rev >= 1):
                 problems.append(f"форма {tkey}.{ctx}: revision={show(rev)} — не int ≥ 1")
-            if not (isinstance(sfh, str) and re.fullmatch(r"[a-f0-9]{64}", sfh)):
+            if sfh is MISSING:
+                problems.append(f"форма {tkey}.{ctx}: sourceFieldsHash отсутствует (ключа нет)")
+            elif sfh is not None and not (isinstance(sfh, str) and re.fullmatch(r"[a-f0-9]{64}", sfh)):
+                # ADR-004: null читается как «аннотаций нет» — это законно, красный только кривой хеш
                 problems.append(f"форма {tkey}.{ctx}: sourceFieldsHash={show(sfh)[:12]} — не 64 hex")
             if ch is MISSING:
                 problems.append(f"форма {tkey}.{ctx}: contentHash отсутствует на верхнем уровне")
@@ -470,7 +473,10 @@ def main():
                     problems.append(f"форма: {service}.modelEdition={value!r} — не MAJOR.MINOR")
                 elif name == "revision" and not (isinstance(value, int) and value >= 1):
                     problems.append(f"форма: {service}.revision={value!r} — не int >= 1")
-                elif name == "sourceFieldsHash" and not (isinstance(value, str) and HASH_RE.match(value)):
+                elif name == "sourceFieldsHash" and value is not None and not (
+                    isinstance(value, str) and HASH_RE.match(value)
+                ):
+                    # ADR-004: null = «аннотаций нет» — законно; красный только кривой хеш
                     problems.append(f"форма: {service}.sourceFieldsHash={value!r} — не 64 hex")
         # источник одного и того же поля обязан совпадать: top vs pub — это разные контракты
         # (для contentHash проверка снята @AR 88b11504: top обязателен, pub — не расхождение)
