@@ -14,6 +14,7 @@
     "check:source-fields-diff": "node scripts/check-source-fields-diff.mjs",
     "check:uri-name-diff": "node scripts/check-uri-name-diff.mjs",
     "verify:command-matrix": "node scripts/verify-command-matrix.mjs",
+    "audit:probes": "node scripts/audit-probes.mjs",
     "release:noop-save-gate": "node scripts/release-noop-save-gate.mjs",
     "lint": "eslint src",
     "test": "vitest run",
