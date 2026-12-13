@@ -271,7 +271,11 @@ export function formatGroupCount(count, active, fixtures = 0) {
   const act = Number(active ?? total);
   const fix = Number(fixtures ?? 0);
   if (act >= total && fix === 0) return `${total}`;
-  return fix > 0 ? `${total} (активных ${act}, из них фикстур ${fix})` : `${total} (активных ${act})`;
+  // ФИНАЛЬНЫЙ ФОРМАТ (@DO 2c47ab08): «активных 6: продуктов 5 + фикстур 1» — оба слагаемых явные,
+  // поэтому «33» (история) и «6» (живое) не спорят. Порядок «продуктов N + фикстур K» выбран без
+  // склонений: «1 фикстура / 2 фикстуры / 5 фикстур» — источник ошибок в подписи.
+  if (fix > 0) return `${total} (активных ${act}: продуктов ${act - fix} + фикстур ${fix})`;
+  return `${total} (активных ${act})`;
 }
 
 /* ── Совместимость: старые имена FE-012 (classification) — только для метки на карточке ── */
