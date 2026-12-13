@@ -53,9 +53,9 @@ const server = http.createServer((req, res) => {
         if (m[2] === "revise") { row.doc.status = "Draft"; row.doc.version += 1; return json(200, { version: row.doc.version }); }
         if (m[2] === "deprecate") { row.doc.status = "Deprecated"; row.doc.version += 1; return json(200, { version: row.doc.version }); }
         if (m[2] === "draft") {
-          // ИСПРАВЛЕННАЯ семантика: применяем ВСЕ поля документа, версия растёт (даже если canonical тот же)
+          // ADR-005: аннотации применяются, version НЕ меняется (version = MAJOR.MINOR канона, revision — ось канона)
           const keepStatus = row.doc.status;
-          row.doc = { ...j, status: keepStatus, version: row.doc.version + 1, designId: row.designId, apiVersion: row.apiVersion };
+          row.doc = { ...j, status: keepStatus, version: row.doc.version, designId: row.designId, apiVersion: row.apiVersion };
           return json(200, { version: row.doc.version });
         }
         if (m[2] === "publish") { row.doc.status = "Published"; row.doc.version += 1; return json(200, { status: "Published", version: row.doc.version, reasons: [] }); }
@@ -85,7 +85,7 @@ const server = http.createServer((req, res) => {
         if (m[2] === "deprecate") { row.doc.status = "Deprecated"; row.doc.version += 1; return json(200, { version: row.doc.version }); }
         if (m[2] === "draft") {
           const keepStatus = row.doc.status;
-          row.doc = { ...j, status: keepStatus, version: row.doc.version + 1, designId: row.designId };
+          row.doc = { ...j, status: keepStatus, version: row.doc.version, designId: row.designId };
           return json(200, { version: row.doc.version });
         }
       }

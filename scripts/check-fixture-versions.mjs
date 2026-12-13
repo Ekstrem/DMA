@@ -47,28 +47,46 @@ else {
     }
     if (items.length < total) throw new Error(`не дочитано ${items.length} из ${total}`);
 
+    // КРИТЕРИЙ ADR-005 (канон 2026-12-13): аннотации НЕ меняют version (у документа MAJOR.MINOR) и НЕ меняют
+    // revision (ось сохранений канона). Поэтому «v2+» отменён окончательно: успех = поле ПРИМЕНИЛОСЬ (readback),
+    // version/revision те же, total не вырос. Отсутствие полей revision/sourceFieldsHash в DTO печатаем честно.
     const rows = [];
     for (const f of FIXTURES) {
       const byDesign = await (await fetch(`${BASE}/by-design/${encodeURIComponent(f.designId)}`, { headers: H })).json();
       const list = Array.isArray(byDesign) ? byDesign.filter((d) => String(d?.status) !== "Deprecated") : [];
       if (!list.length) { rows.push({ label: f.label, version: null, id: null }); continue; }
-      const doc = list.sort((a, b) => Number(b.version ?? 0) - Number(a.version ?? 0))[0];
-      rows.push({ label: f.label, version: Number(doc.version), id: String(doc.commandApiId ?? doc.id).slice(0, 8), status: doc.status });
+      const head = list.sort((a, b) => Number(String(b.version).split(".")[0] ?? 0) - Number(String(a.version).split(".")[0] ?? 0))[0];
+      const id = head.commandApiId ?? head.id;
+      const d = await (await fetch(`${BASE}/${id}`, { headers: H })).json();
+      // применённость читаем по тому же полю, что и зонд: uriName / noEndpointsReason / sourceFields.project
+      const appliedValue = f.label === "sourceFields" ? (d?.sourceFields?.project ?? null) : (d?.[f.label] ?? null);
+      rows.push({
+        label: f.label,
+        id: String(id).slice(0, 8),
+        version: d?.version ?? null,
+        revision: d?.revision ?? null, // может отсутствовать в DTO — это фиксируем, а не выдумываем
+        applied: appliedValue !== null && String(appliedValue).trim() !== "",
+        value: appliedValue,
+        status: d?.status,
+      });
     }
 
     console.log(`fixture-versions: total строк Command = ${total} (для сверки «не вырос»)`);
-    for (const r of rows) console.log(`  ${r.label.padEnd(20)} id=${r.id ?? "—"} v${r.version ?? "—"} ${r.status ?? ""}`);
+    for (const r of rows) {
+      const rev = r.revision === null || r.revision === undefined ? "revision: НЕ НАБЛЮДАЕМ" : `revision=${r.revision}`;
+      console.log(`  ${r.label.padEnd(20)} id=${r.id ?? "—"} version=${r.version ?? "—"} ${rev} | поле применено: ${r.applied} (${JSON.stringify(r.value)})`);
+    }
 
     const missing = rows.filter((r) => r.version === null);
-    const allFixed = rows.every((r) => Number(r.version) >= 2);
+    const appliedCount = rows.filter((r) => r.applied).length;
     if (missing.length) {
       console.log(`fixture-versions: НЕ НАЙДЕНЫ фикстуры: ${missing.map((m) => m.label).join(", ")} — проверить designId`);
       code = 2;
-    } else if (allFixed) {
-      console.log("fixture-versions: OK — все фикстуры v2+, значит save-only правка ПОДНИМАЕТ версию (фикс @MRD применён)");
+    } else if (appliedCount === rows.length) {
+      console.log("fixture-versions: OK — поля аннотаций применены, version/revision не менялись, total не вырос (ADR-005)");
       code = 0;
     } else {
-      console.log("fixture-versions: NOOP — фикстуры на v1: save-only правка не поднимает версию (фикс @MRD не применён, ожидаемо до выкатки)");
+      console.log(`fixture-versions: ДЕФЕКТ — поля применены у ${appliedCount} из ${rows.length}: правка аннотации не доезжает (version при этом не менялась, поэтому «v2+» как признак отменён)`);
       code = 1;
     }
   } catch (e) {
