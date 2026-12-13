@@ -293,7 +293,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
                 total считает ЗАПИСИ (designId × apiVersion) и включает Deprecated — после каждой пробы он
                 растёт навсегда (§9b). Поэтому главным печатаем число активных контекстов, записи — вторично. */}
             <span data-registry-total>Контекстов: {activeTotal}</span>
-            <span data-registry-rows>{`записей: ${registryTotal}`}</span>
+            <span data-registry-rows>{`записей: ${registryTotal} (включая историю проб)`}</span>
             {fixtureTotal > 0 && <span data-registry-fixtures>{`(из них фикстур: ${fixtureTotal})`}</span>}
             {demoCount > 0 && <span data-registry-demo>{`(+ демо вне реестра: ${demoCount})`}</span>}
             <span data-registry-source>{sourceLabel}</span>
