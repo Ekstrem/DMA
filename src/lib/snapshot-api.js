@@ -65,6 +65,8 @@ export function getSnapshotCanvas(id) {
 
 /** Метка источника для экрана: «snapshot · 2026-12-10 · 14». */
 export function snapshotLabel() {
-  const day = String(SNAPSHOT_META.fetchedAt || "").slice(0, 10);
-  return `snapshot · ${day} · ${SNAPSHOT_META.count}`;
+  const raw = String(SNAPSHOT_META.fetchedAt || "");
+  const day = raw.slice(0, 10);
+  const time = raw.length >= 16 ? `${raw.slice(0, 16).replace("T", " ")}Z` : "";
+  return `snapshot · ${time || day} · ${SNAPSHOT_META.count}`;
 }
