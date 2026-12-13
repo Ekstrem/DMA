@@ -37,6 +37,28 @@ python tools/check-migration-matrix.py --mode=after  --save=evidence/after.json
 - Документы замера фиксированы и печатаются id (Command/Query/BCC) — разные id у разных приборов
   норма, сравнивается форма.
 
+## TE-004: типы артефактов и дельта
+
+```powershell
+# до миграции (срез как есть; Command уже мигрирован — ожидание задаём числом)
+python tools/check-migration-matrix.py --mode=before --expect-command=12 `
+    --types=query,adc,mv --save=evidence/before-te004.json
+# после миграции
+python tools/check-migration-matrix.py --mode=after --expect-command=12 `
+    --types=query,adc,mv --baseline=evidence/before-te004.json --save=evidence/after-te004.json
+```
+
+- `--types=query,adc,mv` — матрица по типу: документы по `designId` из identity-map,
+  печатаются `id` объекта и сценарий (`annotation` / `canonical` / `read`) по данным, не по имени.
+- Ожидания — артефакт DoR `docs/arch/design/migration/expected-detail-matrix.md` §1:
+  Command 12/2, Query 8/6, ADC 4/10, MV 8/2 (Draft ≠ провал; красный — потеря Published).
+- `--baseline=<json>` — сравнение статусов «до/после»: «был Published, стал Draft» = регресс.
+- `--expect-command=N` — ожидаемое число Published у Command (после миграции 12).
+- SKIP по DoR §3 печатается отдельным блоком: Board/Communication (нет артефактов) и контексты
+  без MV в источнике (Analytics, AppleHealthGateway, GarminGateway, Portability).
+- Правило хешей (`63a21a54`): `sourceFields` пуст + `null` — легально; **непуст + `null` — красное**;
+  не 64-hex — красное. Действует для Command/Query/ADC/MV/BCC.
+
 ## Что НЕ проверяют эти тесты
 
 - полнота контракта frontend↔service — openapi-guard / parity @FE;
