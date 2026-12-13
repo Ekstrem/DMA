@@ -1,0 +1,304 @@
+{
+  "phase": "before",
+  "savedAt": "2026-12-13T14:22:10.501780+00:00",
+  "command": [
+    {
+      "context": "Messages",
+      "status": "Published",
+      "modelEdition": "1.4",
+      "modelEditionRaw": "1.4",
+      "revision": 5,
+      "sourceFieldsHash": "229f56429af720481602e5883af42636329c270787bcc8655a0850054f64254f",
+      "uriName": null,
+      "endpoints": 0,
+      "noEndpointsReason": "03-ddd описывает команды через operationId/методы агрегата без HTTP-роутов; таблицы — в sourceFields"
+    },
+    {
+      "context": "Agents",
+      "status": "Draft",
+      "modelEdition": "1.2",
+      "modelEditionRaw": "1.2",
+      "revision": 3,
+      "sourceFieldsHash": "1c5a5900dc3fa9ed6cfdd7b353ed1eb525882d31191cd4732a61f14a1b7764cd",
+      "uriName": null,
+      "endpoints": 0,
+      "noEndpointsReason": "03-ddd описывает команды через operationId/методы агрегата без HTTP-роутов; таблицы — в sourceFields"
+    },
+    {
+      "context": "Access-Control",
+      "status": "Draft",
+      "modelEdition": "1.2",
+      "modelEditionRaw": "1.2",
+      "revision": 3,
+      "sourceFieldsHash": "741e5d62a450b9eb2ca149ec7949c96bb5005060f98b3c86d02e1664caec8ed0",
+      "uriName": null,
+      "endpoints": 0,
+      "noEndpointsReason": "03-ddd описывает команды через operationId/методы агрегата без HTTP-роутов; таблицы — в sourceFields"
+    },
+    {
+      "context": "Analytics",
+      "status": "Published",
+      "modelEdition": "1.4",
+      "modelEditionRaw": "1.4",
+      "revision": 5,
+      "sourceFieldsHash": "5d901594ea2eb615566131786a1f4f6eac8f62a8227989a64bc93bb07563ec0a",
+      "uriName": null,
+      "endpoints": 0,
+      "noEndpointsReason": "Read-only контекст: команд записи нет (03-ddd)"
+    },
+    {
+      "context": "AppleHealthGateway",
+      "status": "Published",
+      "modelEdition": "1.2",
+      "modelEditionRaw": "1.2",
+      "revision": 3,
+      "sourceFieldsHash": "8b7072c4c29fbf7f3c98f6a95e5576238294620512410fa8942992554c193472",
+      "uriName": "apple-health",
+      "endpoints": 2,
+      "noEndpointsReason": null
+    },
+    {
+      "context": "Catalog",
+      "status": "Published",
+      "modelEdition": "1.2",
+      "modelEditionRaw": "1.2",
+      "revision": 3,
+      "sourceFieldsHash": "2a3e865c9635d0b0cfee5121cabd2e4b0e80a605b44d3a76272b1a328fc549f5",
+      "uriName": "catalog",
+      "endpoints": 6,
+      "noEndpointsReason": null
+    },
+    {
+      "context": "Client",
+      "status": "Published",
+      "modelEdition": "1.4",
+      "modelEditionRaw": "1.4",
+      "revision": 5,
+      "sourceFieldsHash": "c96cb9706ff87f2b0769e31bbefe5667ea04529f81b6cfb599e4fc04d6884eff",
+      "uriName": null,
+      "endpoints": 0,
+      "noEndpointsReason": "03-ddd описывает команды через operationId/методы агрегата без HTTP-роутов; таблицы — в sourceFields"
+    },
+    {
+      "context": "DailyMetrics",
+      "status": "Published",
+      "modelEdition": "1.2",
+      "modelEditionRaw": "1.2",
+      "revision": 3,
+      "sourceFieldsHash": "87b10376f6397d15af76dbb3664642f2395068ef2a1112731fc2215994741848",
+      "uriName": "daily-metrics",
+      "endpoints": 4,
+      "noEndpointsReason": null
+    },
+    {
+      "context": "GarminGateway",
+      "status": "Published",
+      "modelEdition": "1.2",
+      "modelEditionRaw": "1.2",
+      "revision": 3,
+      "sourceFieldsHash": "7ed8bed5e23093b999809087d4cde86ec052f4195b131b4a81231a409c2a47a7",
+      "uriName": "garmin",
+      "endpoints": 3,
+      "noEndpointsReason": null
+    },
+    {
+      "context": "Journal",
+      "status": "Published",
+      "modelEdition": "1.2",
+      "modelEditionRaw": "1.2",
+      "revision": 3,
+      "sourceFieldsHash": "ba3d85cbab3360d0c5919380d8d75b8e33883ff2e5a85570b0b0eca95a2f260b",
+      "uriName": "journal",
+      "endpoints": 13,
+      "noEndpointsReason": null
+    },
+    {
+      "context": "Partners",
+      "status": "Published",
+      "modelEdition": "1.4",
+      "modelEditionRaw": "1.4",
+      "revision": 5,
+      "sourceFieldsHash": "57a09af8f72dbc82ff3b7d74d3a02215214d42f7317f585d5b27af63fb8a0c28",
+      "uriName": null,
+      "endpoints": 0,
+      "noEndpointsReason": "03-ddd описывает команды через operationId/методы агрегата без HTTP-роутов; таблицы — в sourceFields"
+    },
+    {
+      "context": "Portability",
+      "status": "Published",
+      "modelEdition": "1.2",
+      "modelEditionRaw": "1.2",
+      "revision": 3,
+      "sourceFieldsHash": "33db2f0e5178a6d5795e98c20e8e5a348ad9251cb5d9abbabe1a9d5240e47042",
+      "uriName": "portability",
+      "endpoints": 3,
+      "noEndpointsReason": null
+    },
+    {
+      "context": "Privacy",
+      "status": "Published",
+      "modelEdition": "1.2",
+      "modelEditionRaw": "1.2",
+      "revision": 3,
+      "sourceFieldsHash": "6c96c3c592ba890a8c85c3346e6d7dc7c229a28bac7440f26b614a2dc712da76",
+      "uriName": "privacy",
+      "endpoints": 5,
+      "noEndpointsReason": null
+    },
+    {
+      "context": "SomaticSeries",
+      "status": "Published",
+      "modelEdition": "1.2",
+      "modelEditionRaw": "1.2",
+      "revision": 3,
+      "sourceFieldsHash": "256ae58499fb0447c70ceddf5c5793c8524ab9a6be55af20e8e244983dab5411",
+      "uriName": "somatic-series",
+      "endpoints": 1,
+      "noEndpointsReason": null
+    }
+  ],
+  "types": {
+    "query": {
+      "Messages": "Draft",
+      "Agents": "Draft",
+      "Access-Control": "Draft",
+      "Analytics": "Draft",
+      "AppleHealthGateway": "Published",
+      "Catalog": "Published",
+      "Client": "Draft",
+      "DailyMetrics": "Published",
+      "GarminGateway": "Published",
+      "Journal": "Draft",
+      "Partners": "Published",
+      "Portability": "Published",
+      "Privacy": "Published",
+      "SomaticSeries": "Published"
+    },
+    "adc": {
+      "Messages": "Draft",
+      "Agents": "Draft",
+      "Access-Control": "Draft",
+      "Analytics": "Draft",
+      "AppleHealthGateway": "Draft",
+      "Catalog": "Draft",
+      "Client": "Draft",
+      "DailyMetrics": "Draft",
+      "GarminGateway": "Draft",
+      "Journal": "Draft",
+      "Partners": "Draft",
+      "Portability": "Draft",
+      "Privacy": "Draft",
+      "SomaticSeries": "Draft"
+    },
+    "mv": {
+      "Messages": "Published",
+      "Agents": "Draft",
+      "Access-Control": "Draft",
+      "Catalog": "Published",
+      "Client": "Published",
+      "DailyMetrics": "Published",
+      "Journal": "Published",
+      "Partners": "Published",
+      "Privacy": "Published",
+      "SomaticSeries": "Published"
+    }
+  },
+  "bcc": [
+    {
+      "context": "Messages",
+      "status": "Published",
+      "detailSourceFieldsProject": "Chat",
+      "listProject": "Chat"
+    },
+    {
+      "context": "Agents",
+      "status": "Draft",
+      "detailSourceFieldsProject": "Chat",
+      "listProject": "Chat"
+    },
+    {
+      "context": "Access-Control",
+      "status": "Draft",
+      "detailSourceFieldsProject": "Chat",
+      "listProject": "Chat"
+    },
+    {
+      "context": "Communication",
+      "status": "Published",
+      "detailSourceFieldsProject": "Chat",
+      "listProject": "Chat"
+    },
+    {
+      "context": "Board",
+      "status": "Draft",
+      "detailSourceFieldsProject": "Chat",
+      "listProject": "Chat"
+    },
+    {
+      "context": "Analytics",
+      "status": "Published",
+      "detailSourceFieldsProject": "XDiary",
+      "listProject": "XDiary"
+    },
+    {
+      "context": "AppleHealthGateway",
+      "status": "Published",
+      "detailSourceFieldsProject": "XDiary",
+      "listProject": "XDiary"
+    },
+    {
+      "context": "Catalog",
+      "status": "Published",
+      "detailSourceFieldsProject": "XDiary",
+      "listProject": "XDiary"
+    },
+    {
+      "context": "Client",
+      "status": "Published",
+      "detailSourceFieldsProject": "XDiary",
+      "listProject": "XDiary"
+    },
+    {
+      "context": "DailyMetrics",
+      "status": "Published",
+      "detailSourceFieldsProject": "XDiary",
+      "listProject": "XDiary"
+    },
+    {
+      "context": "GarminGateway",
+      "status": "Draft",
+      "detailSourceFieldsProject": "XDiary",
+      "listProject": "XDiary"
+    },
+    {
+      "context": "Journal",
+      "status": "Published",
+      "detailSourceFieldsProject": "XDiary",
+      "listProject": "XDiary"
+    },
+    {
+      "context": "Partners",
+      "status": "Published",
+      "detailSourceFieldsProject": "XDiary",
+      "listProject": "XDiary"
+    },
+    {
+      "context": "Portability",
+      "status": "Published",
+      "detailSourceFieldsProject": "XDiary",
+      "listProject": "XDiary"
+    },
+    {
+      "context": "Privacy",
+      "status": "Published",
+      "detailSourceFieldsProject": "XDiary",
+      "listProject": "XDiary"
+    },
+    {
+      "context": "SomaticSeries",
+      "status": "Published",
+      "detailSourceFieldsProject": "XDiary",
+      "listProject": "XDiary"
+    }
+  ]
+}

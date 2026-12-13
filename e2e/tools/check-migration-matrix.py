@@ -71,11 +71,19 @@ DTF_PREFIXES = ("Chat/", "XDiary/")
 # TE-004: типы артефактов. Матрица ожиданий по типам (кроме command) — от @AR артефактом;
 # до её получения прибор печатает счётчики и проверяет ФОРМУ (оси/валидность/источник).
 ARTIFACT_TYPES = {
-    "command": {"path": "/command-apis", "id": "commandApiId", "skipped": SKIPPED_CONTEXTS},
-    "query": {"path": "/query-apis", "id": "queryApiId", "skipped": set()},
-    "adc": {"path": "/aggregate-designs", "id": "aggregateDesignId", "skipped": set()},
-    "mv": {"path": "/materialized-views", "id": "materializedViewId", "skipped": set()},
+    "command": {"path": "/command-apis", "id": "commandApiId", "skipped": SKIPPED_CONTEXTS,
+                "expect": (12, 2), "canonical": True},
+    "query": {"path": "/query-apis", "id": "queryApiId", "skipped": SKIPPED_CONTEXTS,
+              "expect": (8, 6), "canonical": True},
+    "adc": {"path": "/aggregate-designs", "id": "aggregateDesignId", "skipped": SKIPPED_CONTEXTS,
+            "expect": (4, 10), "canonical": False},
+    "mv": {"path": "/materialized-views", "id": "materializedViewId",
+           "skipped": {"Board", "Communication", "Analytics", "AppleHealthGateway",
+                       "GarminGateway", "Portability"},
+           "expect": (8, 2), "canonical": False},
 }
+# осознанные SKIP по DoR §3 — печатаются отдельным блоком и не краснеют
+NO_MV_IN_SOURCE = {"Analytics", "AppleHealthGateway", "GarminGateway", "Portability"}
 
 
 def load_key():
@@ -132,24 +140,34 @@ def pick_active(rows):
     return max(active, key=edition_key)
 
 
-def matrix_for_type(tkey, key, dtf_ctx, phase):
-    """TE-004: матрица по одному типу артефакта (только GET). Ожидания по счётчикам — от @AR;
-    до их получения проверяем ФОРМУ и печатаем счётчики, статусы не придумываем."""
+def matrix_for_type(tkey, key, dtf_ctx, phase, baseline=None):
+    """TE-004: матрица по одному типу артефакта (только GET). Ожидания — DoR
+    docs/arch/design/migration/expected-detail-matrix.md §1–§3: Draft ≠ провал,
+    красный только при потере Published и при нарушении формы/оси."""
     cfg = ARTIFACT_TYPES[tkey]
+    expect_pub, expect_draft = cfg["expect"]
     print()
-    print(f"{tkey.upper()}: документы по 14 DTF-контекстам ({cfg['path']}/by-design/{{designId}})")
-    head = f"{'контекст':22} {'status':12} {'modelEdition':>12} {'revision':>8} {'sfHash':>10} contentHash"
+    print(f"{tkey.upper()}: документы по DTF-контекстам ({cfg['path']}/by-design/{{designId}})")
+    head = (
+        f"{'контекст':22} {'status':12} {'modelEdition':>12} {'revision':>8} "
+        f"{'sfHash':>10} contentHash {'сценарий':10} id объекта"
+    )
     print(head)
     print("-" * len(head))
     problems = []
     stats = {}
     seen_docs = 0
+    unreachable = 0
+    skipped_ctx = []
+    status_by_ctx = {}
     for item in dtf_ctx:
         ctx = short_context(item["sourceRef"])
         if ctx in cfg["skipped"]:
+            skipped_ctx.append(ctx)
             continue
         rows, err = get_json(f"{cfg['path']}/by-design/{item['designId']}", key)
         if err is not None or rows is None:
+            unreachable += 1
             problems.append(f"{tkey}.{ctx}: by-design недоступен ({err})")
             continue
         if not isinstance(rows, list):
@@ -157,49 +175,102 @@ def matrix_for_type(tkey, key, dtf_ctx, phase):
             continue
         doc = pick_active(rows)
         if doc is None:
+            problems.append(f"документ {tkey}.{ctx}: нет активной версии — ожидался документ по матрице §1")
             print(f"{ctx:22} {'— нет активного':12}")
             continue
         seen_docs += 1
         status = str(doc.get("status", "?"))
         stats[status] = stats.get(status, 0) + 1
+        status_by_ctx[ctx] = status
         me = doc.get("modelEdition", MISSING)
         rev = doc.get("revision", MISSING)
         sfh = doc.get("sourceFieldsHash", MISSING)
         ch = doc.get("contentHash", MISSING)
+        src_fields = doc.get("sourceFields", MISSING)
+        src_nonempty = isinstance(src_fields, dict) and len(src_fields) > 0
+        # сценарий по данным, не по имени объекта (@AR / @DO c73d0142)
+        if src_nonempty:
+            scenario = "annotation"
+        elif cfg["canonical"] and (doc.get("uriName", MISSING) is not MISSING
+                                   or doc.get("noEndpointsReason", MISSING) is not MISSING):
+            scenario = "canonical"
+        else:
+            scenario = "read"
         if phase == "after":
             if not (isinstance(me, str) and re.fullmatch(r"\d+\.\d+", me)):
                 problems.append(f"форма {tkey}.{ctx}: modelEdition={show(me)} — не MAJOR.MINOR")
             if not (isinstance(rev, int) and rev >= 1):
                 problems.append(f"форма {tkey}.{ctx}: revision={show(rev)} — не int ≥ 1")
+            # @AR 63a21a54: hash обязан быть не-null, если sourceFields непуст;
+            # null при пустых sourceFields — легально (ADR-004 §читать как «аннотаций нет»)
             if sfh is MISSING:
                 problems.append(f"форма {tkey}.{ctx}: sourceFieldsHash отсутствует (ключа нет)")
+            elif sfh is None and src_nonempty:
+                problems.append(
+                    f"форма {tkey}.{ctx}: sourceFields непуст ({len(src_fields)} ключей), но sourceFieldsHash=null"
+                )
             elif sfh is not None and not (isinstance(sfh, str) and re.fullmatch(r"[a-f0-9]{64}", sfh)):
-                # ADR-004: null читается как «аннотаций нет» — это законно, красный только кривой хеш
                 problems.append(f"форма {tkey}.{ctx}: sourceFieldsHash={show(sfh)[:12]} — не 64 hex")
             if ch is MISSING:
                 problems.append(f"форма {tkey}.{ctx}: contentHash отсутствует на верхнем уровне")
             elif ch is not None and not (isinstance(ch, str) and re.fullmatch(r"[a-f0-9]{64}", ch)):
                 problems.append(f"форма {tkey}.{ctx}: contentHash={show(ch)[:12]} — не 64 hex")
+            if cfg["canonical"]:
+                for name in ("uriName", "noEndpointsReason"):
+                    if doc.get(name, MISSING) is MISSING:
+                        problems.append(f"форма {tkey}.{ctx}: {name} — ключа нет (обязан быть, null допустим)")
+            if baseline:
+                was = baseline.get(tkey, {}).get(ctx)
+                if was == "Published" and status != "Published":
+                    problems.append(f"регресс {tkey}.{ctx}: был Published, стал {status}")
         cell_me = show(me) if me is not MISSING else "~"
         cell_rev = show(rev)
         cell_sfh = (str(sfh)[:8] if isinstance(sfh, str) else show(sfh))
         cell_ch = "top" if ch is not MISSING else "~"
-        print(f"{ctx:22} {status:12} {cell_me:>12} {cell_rev:>8} {str(cell_sfh):>10} {cell_ch}")
+        doc_id = doc.get(cfg["id"]) or doc.get("id") or "—"
+        print(
+            f"{ctx:22} {status:12} {cell_me:>12} {cell_rev:>8} {str(cell_sfh):>10} "
+            f"{cell_ch:11} {scenario:10} {doc_id}"
+        )
     counts = ", ".join(f"{k}={v}" for k, v in sorted(stats.items()))
-    print(f"  {tkey.upper()}: документов {seen_docs}, статусы: {counts or '—'} (ожидания по счётчикам — от @AR)")
-    return problems
-
+    published = stats.get("Published", 0)
+    draft = stats.get("Draft", 0)
+    print(f"  {tkey.upper()}: документов {seen_docs}, статусы: {counts or '—'}")
+    print(f"  {tkey.upper()}: ожидание DoR §1 — Published {expect_pub}, Draft {expect_draft}")
+    if phase == "after":
+        if published < expect_pub:
+            problems.append(
+                f"матрица {tkey}: Published {published} < ожидаемых {expect_pub} (DoR §1: Draft ≠ провал, потеря Published = красный)"
+            )
+    else:
+        # before: срез фиксируем как есть, красный только если осей нет вообще (не legacy-стенд)
+        pass
+    if skipped_ctx:
+        print(f"  SKIP (DoR §3, не красный): {', '.join(sorted(skipped_ctx))}")
+    if unreachable and seen_docs == 0:
+        print(f"[exit 2] {tkey}: ни один документ не прочитан — НЕ ПРОВЕРЕНО")
+        problems.append(f"{tkey}: не смог прочитать ни один документ (exit 2)")
+    return problems, status_by_ctx
 
 def main():
     phase = "after"
     save_path = None
     sample = 0
     types = ["command"]
+    baseline_types = None
     for arg in sys.argv[1:]:
         if arg.startswith("--phase=") or arg.startswith("--mode="):
             phase = arg.split("=", 1)[1]
         if arg.startswith("--save="):
             save_path = arg.split("=", 1)[1]
+        if arg.startswith("--baseline="):
+            base_path = arg.split("=", 1)[1]
+            try:
+                with open(base_path, "r", encoding="utf-8") as fh:
+                    baseline_types = (json.load(fh) or {}).get("types")
+            except (OSError, json.JSONDecodeError) as exc:
+                print(f"[exit 2] не смог прочитать baseline {base_path}: {exc}")
+                sys.exit(2)
         if arg.startswith("--sample="):
             sample = int(arg.split("=", 1)[1])
         if arg.startswith("--types="):
@@ -209,6 +280,9 @@ def main():
         print(f"[exit 2] неизвестный тип: {unknown}; доступны: {sorted(ARTIFACT_TYPES)}")
         sys.exit(2)
     expect_published = 0 if phase == "before" else 12
+    for arg in sys.argv[1:]:
+        if arg.startswith("--expect-command="):
+            expect_published = int(arg.split("=", 1)[1])
     snapshot_rows = []
 
     key = load_key()
@@ -317,12 +391,16 @@ def main():
         print("[exit 2] by-design недоступен ни у одного контекста — не смог посмотреть")
         sys.exit(2)
 
+    type_status = {}
     for tkey in types:
         if tkey == "command":
             continue
-        problems.extend(matrix_for_type(tkey, key, dtf_ctx, phase))
+        type_problems, type_status[tkey] = matrix_for_type(tkey, key, dtf_ctx, phase, baseline_types)
+        problems.extend(type_problems)
 
-    print("BCC: ДВА независимых поля (list project — read-side расчёт сервиса; detail sourceFields.project — документ):")
+    print(
+        "BCC: ДВА независимых поля (list project — read-side расчёт сервиса; detail sourceFields.project — документ):"
+    )
     list_project = {}
     page = 1
     while True:
@@ -491,9 +569,13 @@ def main():
                     f"форма: {service}.contentHash не на верхнем уровне ({'в publication' if source == 'pub' else 'отсутствует'}) — top-level обязателен по схемам"
                 )
     elif phase == "before":
-        for service in ("Command", "Query"):
-            if service in axis_seen.get("modelEdition", []):
-                problems.append(f"{service} detail уже отдаёт modelEdition — стенд не на legacy-срезе?")
+        # проверка «срез не legacy» по умолчанию выключена: после выкатки стенд обязан отдавать оси,
+        # и before-срез тогда фиксирует «до миграции», а не «до выкатки». Включается --expect-legacy.
+        expect_legacy = any(a == "--expect-legacy" for a in sys.argv[1:])
+        if expect_legacy:
+            for service in ("Command", "Query"):
+                if service in axis_seen.get("modelEdition", []):
+                    problems.append(f"{service} detail уже отдаёт modelEdition — стенд не на legacy-срезе?")
 
     bcc_ok = 0
     bcc_list_ok = 0
@@ -547,6 +629,7 @@ def main():
                 __import__("datetime").timezone.utc
             ).isoformat(),
             "command": snapshot_rows,
+            "types": type_status,
             "bcc": [
                 {"context": c, "status": s, "detailSourceFieldsProject": d, "listProject": l}
                 for c, s, d, l in bcc_rows
