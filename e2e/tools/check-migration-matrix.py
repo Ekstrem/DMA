@@ -400,6 +400,12 @@ def main():
             draft_seen.add(ctx)
             if phase == "after" and ctx not in DRAFT_CONTEXTS:
                 problems.append(f"{ctx}: Draft, хотя манифест ждёт Published")
+        # @AR 0a0f051b: для Command/Query канонические поля обязаны присутствовать КЛЮЧОМ
+        # в каждом detail-документе (null допустим, отсутствие ключа = нарушение)
+        if phase == "after" and ARTIFACT_TYPES["command"]["canonical"]:
+            for name in ("uriName", "noEndpointsReason"):
+                if doc.get(name, MISSING) is MISSING:
+                    problems.append(f"форма command.{ctx}: {name} — ключа нет (обязан быть, null допустим)")
         print(
             f"{ctx:22} {status:10} {me_shown:>12} {show(revision):>8}"
             f" {show(sf_hash)[:8]:10} {show(uri_name):16} {len(endpoints):>9} {show(reason)[:40]}"
