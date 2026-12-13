@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { groupByProject } from "../lib/registry-flow.js";
+import { groupByProject, formatGroupCount } from "../lib/registry-flow.js";
 
 /**
  * 2026-12-13, @LM 4d7483ec / @DO 4d7483ec: на витрине группы считали ВСЕ документы, включая Deprecated
@@ -52,5 +52,25 @@ describe("Счётчики групп: всего и активных (клас�
   it("статус сравнивается по канону: строчное 'deprecated' тоже не активно", () => {
     const g = groupByProject([mk("X", "Published", 1), mk("X", "Deprecated", 2)]).find((x) => x.title === "X");
     expect(g).toMatchObject({ count: 2, active: 1 });
+  });
+});
+
+describe("Подпись счётчика (критерий @AR: не шуметь у полностью активных групп)", () => {
+  it("есть Deprecated → «N (активных M)»", () => {
+    expect(formatGroupCount(21, 5)).toBe("21 (активных 5)");
+    expect(formatGroupCount(5, 0)).toBe("5 (активных 0)");
+  });
+  it("полностью активная группа → просто «N», без скобок", () => {
+    expect(formatGroupCount(14, 14)).toBe("14");
+    expect(formatGroupCount(11, 11)).toBe("11");
+  });
+  it("НЕГАТИВНЫЙ КОНТРОЛЬ @AR: добавили Deprecated → M уменьшился, N нет", () => {
+    expect(formatGroupCount(14, 14)).toBe("14");
+    expect(formatGroupCount(15, 14)).toBe("15 (активных 14)");
+  });
+  it("счётчики берутся из ОДНОГО списка: N — длина группы, M — активные в ней же", () => {
+    const g = groupByProject(items).find((x) => x.title === "Chat");
+    expect(formatGroupCount(g.count, g.active)).toBe("21 (активных 5)");
+    expect(g.items.length).toBe(g.count); // N из того же массива, что и M
   });
 });

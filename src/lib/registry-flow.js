@@ -249,6 +249,17 @@ function activeCountOf(list) {
   return (list ?? []).filter((it) => String(it?.status ?? "") !== "Deprecated").length;
 }
 
+/**
+ * Подпись счётчика для витрины (@AR 61c465d3, FE-024): «N (активных M)», а для ПОЛНОСТЬЮ активной группы —
+ * просто «N», без скобок (не шуметь там, где расхождения нет). M и N считаются из ОДНОГО списка —
+ * двумя запросами они бы снова разошлись.
+ */
+export function formatGroupCount(count, active) {
+  const total = Number(count ?? 0);
+  const act = Number(active ?? total);
+  return act < total ? `${total} (активных ${act})` : `${total}`;
+}
+
 /* ── Совместимость: старые имена FE-012 (classification) — только для метки на карточке ── */
 
 /** Метка на карточке: classification как есть (Core/Supporting/Generic), пусто → null. Не группа. */
