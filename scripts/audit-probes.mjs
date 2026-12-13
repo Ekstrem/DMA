@@ -49,10 +49,23 @@ async function pageAll(artifact) {
 }
 
 let found = 0;
+let unseen = 0; // артефакты, где ни одно поле имени не заполнено — судить о пробах НЕЛЬЗЯ
 try {
   for (const a of ARTIFACTS) {
     const items = await pageAll(a.path);
     const active = items.filter((i) => i.status !== "Deprecated");
+    // ЗАЩИТНЫЙ ИНВАРИАНТ (тот же, что рекомендован @DO 2026-12-13): если записи есть, а ни одно
+    // ожидаемое поле имени не заполнено — прибор НЕ имеет права печатать «проб 0». Это ровно тот
+    // ложный зелёный, который дал global-probe-audit.py до правки: читал name, а у command-apis
+    // имя лежит в contextName (name = null у всех) → «0 проб» при 12 реальных.
+    if (active.length > 0) {
+      const named = active.filter((i) => a.nameKeys.some((k) => String(i[k] ?? "").trim() !== "")).length;
+      if (named === 0) {
+        unseen += 1;
+        console.log(`\n${a.path}: НЕ ВИЖУ ИМЯ — активных ${active.length}, ни одно из полей [${a.nameKeys.join(", ")}] не заполнено. Судить о пробах нельзя.`);
+        continue;
+      }
+    }
     const probes = active.filter((i) => {
       const label = a.nameKeys.map((k) => String(i[k] ?? "")).join(" ");
       return PROBE.test(label);
@@ -72,5 +85,10 @@ try {
 }
 
 console.log(`\nИТОГ: активных проб по реестру (не по ролям) = ${found}`);
-console.log(found === 0 ? "audit-probes: OK — активных проб нет" : "audit-probes: ЕСТЬ активные пробы — список выше, чистить по регламенту cutover §5");
-process.exitCode = found === 0 ? 0 : 1;
+if (unseen > 0) {
+  console.log(`audit-probes: НЕПОЛНЫЙ АУДИТ — по ${unseen} артефакт(ам) нет поля имени; «0 проб» по ним не утверждается`);
+  process.exitCode = 2;
+} else {
+  console.log(found === 0 ? "audit-probes: OK — активных проб нет" : "audit-probes: ЕСТЬ активные пробы — список выше, чистить по регламенту cutover §5");
+  process.exitCode = found === 0 ? 0 : 1;
+}
