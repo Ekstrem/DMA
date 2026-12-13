@@ -11,6 +11,7 @@ const SUITE = [
   { name: "check:list-item-contract", file: "scripts/check-list-item-contract.mjs", expect: 0, ok: "контракт списка реализован" },
   { name: "check:source-fields-diff", file: "scripts/check-source-fields-diff.mjs", expect: 0, ok: "BCC: правка sourceFields применяется" },
   { name: "check:uri-name-diff", file: "scripts/check-uri-name-diff.mjs", expect: 0, ok: "Command: uriName/noEndpointsReason/sourceFields применяются" },
+  { name: "check:uri-name-route", file: "scripts/check-uri-name-route.mjs", expect: 0, ok: "Command: живой Publish строит маршрут по slug (FE-023)" },
   { name: "verify:command-matrix", file: "scripts/verify-command-matrix.mjs", expect: 0, ok: "матрица Command = предсказание 12/0" },
   // preflight — это ОБЪЯВЛЕННЫЙ критерий готовности (момент приёмки/старта), поэтому audit идёт в --strict:
   // «предупреждение» (@AR 13dd47af) уместно в обычном прогоне, а на приёмке подозрительное = отказ.
