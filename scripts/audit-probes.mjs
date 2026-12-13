@@ -53,6 +53,10 @@ async function pageAll(artifact) {
     if (!chunk.length) break;
     items = items.concat(chunk);
   }
+  // ТРЕТИЙ УРОВЕНЬ ЗАЩИТЫ (@AR 0391318c): список короче total → не дочитали → судить о пробах нельзя.
+  // Тот же дефект («первая страница») за сутки поймали у трёх ролей, поэтому отказ, а не тихий ноль.
+  const expected = Number(head.total ?? 0);
+  if (expected > 0 && items.length < expected) throw new Error(`${artifact}: не дочитано ${items.length} из ${expected}`);
   return items;
 }
 
