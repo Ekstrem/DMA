@@ -77,8 +77,8 @@ describe("Подпись счётчика (критерий @AR: не шумет
 
 describe("Финальный формат (@DO 2c47ab08): «активных M: продуктов P + фикстур K»", () => {
   it("есть фикстуры → оба слагаемых явные", () => {
-    expect(formatGroupCount(162, 18, 4)).toBe("162 (активных 18: продуктов 14 + фикстур 4)");
-    expect(formatGroupCount(104, 53, 1)).toBe("104 (активных 53: продуктов 52 + фикстур 1)");
+    expect(formatGroupCount(162, 18, 4)).toBe("162 (активных 18: 14 продуктов + 4 фикстуры)");
+    expect(formatGroupCount(104, 53, 1)).toBe("104 (активных 53: 52 продукта + 1 фикстура)");
   });
   it("фикстур нет, но есть Deprecated → прежний формат", () => {
     expect(formatGroupCount(21, 5, 0)).toBe("21 (активных 5)");
@@ -90,6 +90,14 @@ describe("Финальный формат (@DO 2c47ab08): «активных M: 
     const withFixture = [...items, { ...mk("Chat", "Published", 99), _sourceFields: { "probe.reuse": true } }, { ...mk("Chat", "Deprecated", 98), _sourceFields: { "probe.reuse": true } }];
     const chat = groupByProject(withFixture).find((g) => g.title === "Chat");
     expect(chat).toMatchObject({ count: 23, active: 6, fixtures: 1 });
-    expect(formatGroupCount(chat.count, chat.active, chat.fixtures)).toBe("23 (активных 6: продуктов 5 + фикстур 1)");
+    expect(formatGroupCount(chat.count, chat.active, chat.fixtures)).toBe("23 (активных 6: 5 продуктов + 1 фикстура)");
+  });
+});
+describe("Склонение числительных в подписи (@LM f915f351: формат утверждён дословно)", () => {
+  it("1 → «1 фикстура», 3 → «3 фикстуры», 5 → «5 фикстур», 11 → «11 фикстур», 21 → «21 фикстура»", () => {
+    expect(formatGroupCount(10, 2, 1)).toBe("10 (активных 2: 1 продукт + 1 фикстура)");
+    expect(formatGroupCount(10, 5, 3)).toBe("10 (активных 5: 2 продукта + 3 фикстуры)");
+    expect(formatGroupCount(20, 16, 11)).toBe("20 (активных 16: 5 продуктов + 11 фикстур)");
+    expect(formatGroupCount(30, 23, 21)).toBe("30 (активных 23: 2 продукта + 21 фикстура)");
   });
 });
