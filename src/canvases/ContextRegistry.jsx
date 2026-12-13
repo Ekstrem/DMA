@@ -149,11 +149,11 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
 
         <div className="mb-3 flex items-center gap-2 text-xs">
           {live ? (
-            <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-medium" title="Реестр через Gravitee; доступность записи определяется пробным POST к шлюзу (плашка в панели канваса)">
+            <span data-registry-mode className="px-2 py-0.5 rounded bg-sky-100 text-sky-800 font-medium" title="Реестр через Gravitee; доступность записи определяется пробным POST к шлюзу (плашка в панели канваса)">
               {registryModeLabel(true)}
             </span>
           ) : (
-            <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium" title="Снимок preview-стенда (FE-011): реальные документы, без ключей и сети; обновляется npm run snapshot">
+            <span data-registry-mode className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-medium" title="Снимок preview-стенда (FE-011): реальные документы, без ключей и сети; обновляется npm run snapshot">
               {registryModeLabel(false, SNAPSHOT_META)}
             </span>
           )}
