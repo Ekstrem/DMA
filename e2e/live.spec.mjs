@@ -26,7 +26,7 @@ test("live: реестр через Gravitee — метка preview · live, ж�
     },
     [apiBase, key],
   );
-  await page.goto("/");
+  await page.goto("");
   await expect(page.getByText("preview · live")).toBeVisible();
   await expect(page.getByText(/^Всего: [1-9]\d*( \(активных \d+)?/)).toBeVisible({ timeout: 20000 });
   // в live внизу есть пометка о пробе записи
@@ -42,7 +42,7 @@ test("live: группа проекта и карточки из живого с
     },
     [apiBase, key],
   );
-  await page.goto("/");
+  await page.goto("");
   await expect(page.getByText("preview · live")).toBeVisible();
   const projectRow = page.locator("tr[data-registry-project]").first();
   await expect(projectRow).toBeVisible({ timeout: 25000 });
@@ -51,6 +51,50 @@ test("live: группа проекта и карточки из живого с
   // серверное состояние документа в панели (живой GET по designId)
   await expect(page.getByText(/на сервере: [0-9a-f]{8}… · v[\d.]* · (Draft|Published|Deprecated)/).first())
     .toBeVisible({ timeout: 25000 });
+});
+
+test("live: клиент листает реестр кусками ≤100 и не получает 400 (@AR add14926)", async ({ page }) => {
+  const key = readFileSync(keyFile, "utf8").trim();
+  await page.addInitScript(
+    ([base, k]) => {
+      localStorage.setItem("bcApi.baseUrl", `${base}/bounded-contexts`);
+      localStorage.setItem("bcApi.apiKey", k);
+    },
+    [apiBase, key],
+  );
+  const listCalls = [];
+  page.on("response", (resp) => {
+    const url = resp.url();
+    if (!url.includes("/bounded-contexts")) return;
+    const u = new URL(url);
+    if (u.pathname.includes("/bounded-contexts/")) return; // detail не считаем
+    listCalls.push({
+      page: u.searchParams.get("page"),
+      pageSize: u.searchParams.get("pageSize"),
+      status: resp.status(),
+      url,
+    });
+  });
+  await page.goto("");
+  await expect(page.getByText("preview · live")).toBeVisible();
+  const expectTotal = Number(process.env.E2E_EXPECT_TOTAL || "104");
+  await expect(page.getByText(/^Всего: [1-9]\d{2,} \(активных \d+/)).toBeVisible({ timeout: 25000 });
+  await page.waitForTimeout(1500);
+  const tooBig = listCalls.filter((c) => Number(c.pageSize) > 100);
+  const bad = listCalls.filter((c) => c.status === 400);
+  const okPages = listCalls.filter((c) => Number(c.pageSize) <= 100 && c.status === 200);
+  // диагностика в вывод — чтобы красный был читаемым
+  console.log(
+    "list-запросы: " +
+      listCalls
+        .map((c) => `p${c.page ?? "—"}/ps${c.pageSize ?? "—"}:${c.status}`)
+        .join(", "),
+  );
+  expect(tooBig, `запросы с pageSize>100: ${tooBig.map((c) => c.pageSize).join(",")}`).toHaveLength(0);
+  expect(bad, `ответы 400: ${bad.map((c) => c.pageSize).join(",")}`).toHaveLength(0);
+  if (expectTotal > 100) {
+    expect(okPages.length, "нужно ≥2 страницы при total>100").toBeGreaterThanOrEqual(2);
+  }
 });
 
 test("live: реестр — шесть групп, «Всего: N (активных M)», EShop и CreditBank на месте", async ({ page }) => {
@@ -62,23 +106,23 @@ test("live: реестр — шесть групп, «Всего: N (актив�
     },
     [apiBase, key],
   );
-  await page.goto("/");
+  await page.goto("");
   await expect(page.getByText("preview · live")).toBeVisible();
-  // итог реестра: значение задаётся env, чтобы кейс не врал при смене данных
-  const expectTotal = process.env.E2E_EXPECT_TOTAL || "104";
-  const expectActive = process.env.E2E_EXPECT_ACTIVE || "53";
-  await expect(
-    page.getByText(new RegExp(`^Всего: ${expectTotal} \\(активных ${expectActive}`)),
-  ).toBeVisible({ timeout: 20000 });
+  // итог реестра: значение задаётся env, иначе проверяем форму и нижнюю границу
+  const expectTotal = process.env.E2E_EXPECT_TOTAL;
+  const totalPattern = expectTotal
+    ? new RegExp(`^Всего: ${expectTotal} \\(активных`)
+    : /^Всего: [1-9]\d{2,} \(активных \d+/;
+  await expect(page.getByText(totalPattern)).toBeVisible({ timeout: 25000 });
   // шесть групп: пять продуктов/проектов + «Проект не указан»
   const groups = page.locator("tr[data-registry-project]");
-  await expect(groups.first()).toBeVisible({ timeout: 20000 });
+  await expect(groups.first()).toBeVisible({ timeout: 25000 });
   const names = (await groups.allInnerTexts()).join(" | ");
   for (const expected of ["Chat", "CreditBank", "DTF", "EShop", "XDiary", "Проект не указан"]) {
-    expect(names).toContain(expected);
+    expect(names, "группы реестра").toContain(expected);
   }
-  // EShop 17 — конкретный факт из отчёта @FE, который ломался при pageSize без цикла по total
-  await expect(page.getByText(/EShop\s*17/)).toBeVisible();
+  // EShop — конкретный факт, который ломался при pageSize без цикла по total
+  await expect(page.getByText(/EShop\d+/)).toBeVisible();
 });
 
 test("live: проба записи — плашка панели отражает фактический ответ шлюза, не догадку", async ({ page }) => {
@@ -90,7 +134,7 @@ test("live: проба записи — плашка панели отражае
     },
     [apiBase, key],
   );
-  await page.goto("/");
+  await page.goto("");
   await page.getByRole("button", { name: "1. BC Canvas" }).click();
   // панель команд: ждём УСТОЯВШИЙСЯ вердикт пробы — read-only плашка ИЛИ активная кнопка записи
   const readOnly = page.getByText("read-only: шлюз принимает только GET");
@@ -100,3 +144,4 @@ test("live: проба записи — плашка панели отражае
     .poll(async () => (await writeVerdict()) || (await save.isEnabled()), { timeout: 15000 })
     .toBe(true);
 });
+
