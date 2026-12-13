@@ -30,7 +30,14 @@ const H = { "X-Gravitee-Api-Key": KEY, "Content-Type": "application/json", Accep
 
 const out = [];
 const log = (s) => { out.push(s); console.log(s); };
-const uuid = () => crypto.randomUUID();
+// ЗАПИСЬ ТОЛЬКО ПО ГЕЙТУ (владелец 2026-12-13: на проде тестить мусором запрещено). Раньше здесь был
+// crypto.randomUUID() — каждый прогон создавал НОВЫЙ документ в реестре (так появились 43 «FE021 noop-probe»
+// и 4 «FE-001 stage2 probe (corr)», которые уже не удалить: Deprecated терминален). Теперь designId —
+// фиксированный (PROBE_DESIGN_ID или reuse-фикстура), запись требует PROBE_ALLOW_WRITE=1, прод-хост —
+// PROBE_ALLOW_PROD=1.
+import { resolveProbeWrite, failProbe } from "./lib/probe-target.mjs";
+const PROBE = (() => { try { return resolveProbeWrite("stage2-bcc"); } catch (e) { failProbe(e); } })();
+const uuid = () => PROBE.designId;
 
 async function call(method, path, body, extraHeaders = {}) {
   const res = await fetch(BASE + path, {
