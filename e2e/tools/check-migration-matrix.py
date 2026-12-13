@@ -126,11 +126,14 @@ def pick_active(rows):
 def main():
     phase = "after"
     save_path = None
+    sample = 0
     for arg in sys.argv[1:]:
         if arg.startswith("--phase=") or arg.startswith("--mode="):
             phase = arg.split("=", 1)[1]
         if arg.startswith("--save="):
             save_path = arg.split("=", 1)[1]
+        if arg.startswith("--sample="):
+            sample = int(arg.split("=", 1)[1])
     expect_published = 0 if phase == "before" else 12
     snapshot_rows = []
 
@@ -328,6 +331,48 @@ def main():
         "(Command); «~» — ключа нет (НЕ НАБЛЮДАЕМ); \"\" — ключ есть, значение пусто; "
         "sourceFields: «есть» = непустой, \"\" = пустой"
     )
+
+    # Одиночный документ не показателен для «поле опускается?» — урок @LM d1c314d6:
+    # пусть прибор умеет считать серию (--sample=N).
+    if sample > 0:
+        print()
+        print(f"ПО СЕРИИ: опускание ключей на выборке {sample} объектов по сервису:")
+        for service, list_path, id_field in (
+            ("Command", "/command-apis", "commandApiId"),
+            ("Query", "/query-apis", "queryApiId"),
+        ):
+            listing, err = get_json(f"{list_path}?page=1&pageSize=100", key)
+            if err is not None or not isinstance(listing, dict):
+                print(f"  {service}: список недоступен ({err})")
+                continue
+            items = [it for it in (listing.get("items") or [])]
+            items = items[:sample]
+            stats = {name: {"null": 0, "value": 0, "absent": 0} for name in ("uriName", "noEndpointsReason")}
+            for it in items:
+                doc_id = it.get(id_field) or it.get("id")
+                doc, derr = get_json(f"{list_path}/{doc_id}", key)
+                if derr is not None or doc is None:
+                    continue
+                for name in stats:
+                    if name not in doc:
+                        stats[name]["absent"] += 1
+                    elif doc[name] is None:
+                        stats[name]["null"] += 1
+                    else:
+                        stats[name]["value"] += 1
+            line = "; ".join(
+                f"{name}: null={s['null']} значение={s['value']} ОТСУТСТВУЕТ={s['absent']}"
+                for name, s in stats.items()
+            )
+            print(f"  {service} (объектов {len(items)}): {line}")
+            if phase == "after":
+                for name, s in stats.items():
+                    if s["absent"] and s["value"] == 0 and s["null"] == 0:
+                        problems.append(f"серия: {service}.{name} опускается ВСЕГДА ({s['absent']}/{len(items)})")
+                    elif s["absent"] and s["value"] + s["null"]:
+                        problems.append(
+                            f"серия: {service}.{name} опускается НЕПОСТОЯННО ({s['absent']} из {len(items)}) — форма зависит от данных"
+                        )
 
     # Критерий @AR 88b11504: formchina норма — top-level contentHash обязателен у всех пяти
     # (у Draft допустим null); publication.contentHash — ДОПОЛНИТЕЛЬНЫЙ снимок, его наличие
