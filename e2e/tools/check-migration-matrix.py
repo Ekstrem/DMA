@@ -254,6 +254,63 @@ def main():
         if len(items) < 100:
             break
         page += 1
+    print("DETAIL по сервисам: наблюдаемость полей (форма detail различается — это надо видеть, а не находить при инциденте):")
+    detail_checked = {}
+    # Command: detail по commandApiId первого активного документа Messages
+    rows, _err = get_json("/command-apis/by-design/55bfdaf2-f40d-533b-85f6-610c07d60648", key)
+    if isinstance(rows, list) and rows:
+        doc0 = pick_active(rows)
+        if doc0 and doc0.get("commandApiId"):
+            detail_checked["Command"] = get_json(f"/command-apis/{doc0['commandApiId']}", key)
+    # Query: первый элемент списка → detail по queryApiId (авторитетный живой замер, @AR bc634752)
+    qlist, _qerr = get_json("/query-apis?page=1&pageSize=1", key)
+    if isinstance(qlist, dict) and (qlist.get("items") or []):
+        qit = qlist["items"][0]
+        qid = qit.get("queryApiId") or qit.get("id")
+        detail_checked["Query"] = get_json(f"/query-apis/{qid}", key)
+    # BCC: detail по designId первого контекста
+    detail_checked["BCC"] = get_json(f"/bounded-contexts/{dtf_ctx[0]['designId']}", key)
+
+    axis_names = ("modelEdition", "revision", "sourceFieldsHash", "contentHash", "uriName", "noEndpointsReason")
+    dhead = f"{'сервис':10} " + " ".join(f"{n[:16]:>16}" for n in axis_names)
+    print(dhead)
+    print("-" * len(dhead))
+    axis_seen = {n: [] for n in axis_names}
+    for service, (doc, err) in detail_checked.items():
+        if err is not None or doc is None:
+            print(f"{service:10} (detail недоступен: {err})")
+            continue
+        cells = []
+        for name in axis_names:
+            value = doc.get(name, MISSING)
+            if name == "contentHash" and value is MISSING:
+                pub = doc.get("publication")
+                if isinstance(pub, dict):
+                    value = pub.get("contentHash", MISSING)  # Command: хеш внутри publication
+            if value is not MISSING:
+                axis_seen[name].append(service)
+            cells.append(f"{show(value)[:16]:>16}")
+        print(f"{service:10} " + " ".join(cells))
+        if service == "Query":
+            query_axis = doc.get("modelEdition", MISSING)
+        if service == "Command":
+            command_axis = doc.get("modelEdition", MISSING)
+
+    # контроль в обе стороны (@AR bc634752): после выкатки обе оси обязаны быть в обоих сервисах
+    if phase == "after":
+        for name in ("modelEdition", "revision"):
+            present = axis_seen[name]
+            missing = [s for s in ("Command", "Query") if s not in present]
+            if missing:
+                problems.append(f"detail {name}: есть у {present or ['—']}, НЕТ у {missing} — расхождение по сервисам")
+        me_value = locals().get("command_axis")
+        if isinstance(me_value, str) and not re.fullmatch(r"\d+\.\d+", me_value):
+            problems.append(f"Command modelEdition={me_value!r} — не MAJOR.MINOR")
+    elif phase == "before":
+        for service in ("Command", "Query"):
+            if service in axis_seen.get("modelEdition", []):
+                problems.append(f"{service} detail уже отдаёт modelEdition — стенд не на legacy-срезе?")
+
     bcc_ok = 0
     bcc_list_ok = 0
     bcc_rows = []
