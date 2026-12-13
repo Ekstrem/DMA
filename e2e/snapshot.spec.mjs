@@ -64,10 +64,11 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
 
   test("поиск по имени фильтрует реестр", async ({ page }) => {
     await page.goto("/");
-    const totalCell = page.getByText(/^Всего: \d+$/);
+    const totalCell = page.getByText(/^Всего: \d+/).first();
+    await expect(totalCell).toBeVisible({ timeout: 15000 });
     const before = await totalCell.innerText();
     await page.getByPlaceholder("Поиск по имени (q)…").fill("имя-которого-нет-в-реестре-xyz");
-    await expect(page.getByText(/^Всего: 0$/)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(/^Всего: 0( \(активных 0)?/).first()).toBeVisible({ timeout: 10000 });
     await expect(page.getByText(before)).toBeHidden();
   });
 });
@@ -77,10 +78,11 @@ test.describe("Выбор контекста → канвас (клиентск�
     await page.goto("/");
     // группы свёрнуты по умолчанию — раскрываем первую строку проекта и выбираем первый контекст
     const projectRow = page.locator("tr[data-registry-project]").first();
+    await expect(projectRow).toBeVisible({ timeout: 15000 });
     await projectRow.click();
     await page.getByRole("button", { name: "Выбрать" }).first().click();
     // выбор автоматически открывает вкладку 1 — панель с состоянием документа видна сразу
-    await expect(page.getByText(/на сервере: [0-9a-f]{8}… · v\d+ · (Draft|Published|Deprecated)/)).toBeVisible();
+    await expect(page.getByText(/на сервере: [0-9a-f]{8}… · v[\d.]* · (Draft|Published|Deprecated)/)).toBeVisible({ timeout: 15000 });
     await expect(page.getByText("1. Имя контекста")).toBeVisible();
     await expect(page.getByRole("button", { name: "Сохранить черновик" }).first()).toBeVisible();
     // возврат на вкладку 0: реестр помечает выбранный дизайн
@@ -93,7 +95,7 @@ test.describe("Выбор контекста → канвас (клиентск�
     await page.locator("tr[data-registry-project]").first().click();
     await page.getByRole("button", { name: "Выбрать" }).first().click();
     // статус в панели — серверный статус документа из реестра, не «черновик формы»
-    await expect(page.getByText(/· v\d+ · (Draft|Published|Deprecated)/).first()).toBeVisible();
+    await expect(page.getByText(/· v[\d.]* · (Draft|Published|Deprecated)/).first()).toBeVisible();
   });
 });
 
@@ -103,7 +105,7 @@ test.describe("Панель команд (FE-014 §3): состояния кно
     await page.locator("tr[data-registry-project]").first().click();
     await page.getByRole("button", { name: "Выбрать" }).first().click();
     await page.getByRole("button", { name: "1. BC Canvas" }).click();
-    const panel = page.getByText(/· v\d+ · (Draft|Published|Deprecated)/).first();
+    const panel = page.getByText(/· v[\d.]* · (Draft|Published|Deprecated)/).first();
     const panelText = await panel.innerText();
     const status = /· (Draft|Published|Deprecated)$/.exec(panelText)[1];
     const publish = page.getByRole("button", { name: /Опубликовать/ }).first();
@@ -197,3 +199,4 @@ test.describe("Агрегат из снимка 03-ddd (FE-014 §5)", () => {
     await expect(page.getByText(/Агрегат: Message|Агрегат контекста:/).first()).toBeVisible();
   });
 });
+

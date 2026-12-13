@@ -9,6 +9,11 @@ Playwright-подпроект (зона @TE, решение владельца 2
   без сети и ключей. `E2E_BASE_URL=https://ekstrem.github.io/DMA/ npm test` — против GitHub Pages.
 - **live:** `E2E_LIVE=1 E2E_BASE_URL=<стенд> BCC_API_KEY_FILE=<файл ключа вне репо> npm run test:live`.
   Ключ в репо и в отчёт не попадает.
+- **live-реестр (TE-004):** отдельный кейс проверяет живой список — шесть групп (Chat, CreditBank,
+  DTF, EShop, XDiary, «Проект не указан»), подпись `Всего: N (активных M: …)`, EShop 17.
+  Ожидаемые числа задаются env `E2E_EXPECT_TOTAL` (104) и `E2E_EXPECT_ACTIVE` (53), чтобы кейс
+  не врал при смене данных. ВАЖНО: шлюз разрешает CORS только для `http://127.0.0.1:5180`,
+  поэтому live-прогон идёт против локального preview на этом origin, а не против Pages.
 - **негативный контроль:** `npm run test:negative` — против сборки с подложенным флагом stale
   (см. `run-negative.ps1`); доказывает, что кейс метки краснеет на дефекте.
 
