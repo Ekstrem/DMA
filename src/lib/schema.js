@@ -52,6 +52,9 @@ export const initAgg = () => ({
 export const initCmd = () => ({
   contextName: "",
   version: "1",
+  // FE-023: поля шестого SHA, редактируемые из формы (пусто = не задаём; сервис выведет из contextName)
+  uriName: "",
+  noEndpointsReason: "",
   endpoints: [
     { _id: uid(), method: "POST", uri: "", command: "", requestDto: "", state: "" },
   ],
