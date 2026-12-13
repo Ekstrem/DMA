@@ -1,143 +1,116 @@
-// check-uri-name-route — живой Publish-зонд маршрута uriName (последний критерий FE-023).
+// check-uri-name-route — живой Publish-зонд маршрута uriName (критерий FE-023) на СТАБИЛЬНОМ designId (FE-025).
 //
-// Критерий @AR (f325220/FE-023): предпросмотр маршрута в форме должен СОВПАДАТЬ с тем, что реально
-// требует сервис. Предпросмотр проверен юнит-тестами (previewRoutes), но совпадение с сервисом — только
-// живым Publish: публикуем пробу с uriName=<slug> и смотрим, какой маршрут сервис объявил (GET /openapi).
+// REUSE (FE-025): total реестра = СТРОКИ = пара (designId, apiVersion), поэтому зонд держит один и тот же
+// designId (sha1 от имени инструмента) и фиксированный apiVersion=1.0.0. Повторные прогоны добавляют только
+// VERSION у того же документа (Revise → Publish), а не новые строки. Проба не уводится в Deprecated —
+// она объявленная фикстура с меткой probe.tool/probe.reuse (иначе следующий прогон упрётся в занятую пару).
 //
-// Метод: канонический шаблон из активного Command-документа → Start на СВОЁМ uuid4 designId с
-// uriName="probe-route" и одним эндпоинтом → Publish → GET /{id}/openapi → ищем путь /api/v1/probe-route.
-// Выход: 0 = Publish прошёл и маршрут содержит slug; 1 = маршрут/slug не применился (дефект); 2 = не выполнить.
-// Cleanup в finally: проба уводится в Deprecated. В npm test/CI не включать.
+// Что доказывает: сервис публикует документ и строит маршрут ИЗ slug — то есть предпросмотр формы совпадает
+// с требованием сервиса. Выход: 0 = маршрут по slug; 1 = не совпало; 2 = не выполнить.
 import fs from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 
 const KEY_FILE = (process.env.BCC_API_KEY_FILE || "C:/Users/About/Documents/DTF/secrets/bcc-preview-apikey.txt").trim();
-if (!fs.existsSync(KEY_FILE)) { console.error("uri-name-route: нет файла ключа"); process.exit(2); }
-const KEY = fs.readFileSync(KEY_FILE, "utf8").trim();
 const HOST = (process.env.LIVE_HOST || "https://xdiary-vps1.taile0b6ee.ts.net").replace(/\/+$/, "");
 const BASE = `${HOST}/api/v1/command-apis`;
-const H = { Accept: "application/json", "X-Gravitee-Api-Key": KEY, "Content-Type": "application/json" };
-const SLUG = process.env.PROBE_SLUG || "probe-route";
-console.log(`uri-name-route: стенд = ${new URL(BASE).host} | slug=${SLUG}`);
-
+const H = { Accept: "application/json", "X-Gravitee-Api-Key": fs.existsSync(KEY_FILE) ? fs.readFileSync(KEY_FILE, "utf8").trim() : "", "Content-Type": "application/json" };
 const TOOL = "check-uri-name-route";
+const API_VERSION = "1.0.0";
+const SLUG = process.env.PROBE_SLUG || "probe-route";
+const DESIGN_ID = (() => {
+  const h = createHash("sha1").update(`${TOOL}:v2`).digest("hex"); // v2: v1-документ создан без uriName (мой дефект) и уведён в Deprecated
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+})();
+const MARK = { "probe.tool": TOOL, "probe.reuse": true };
+console.log(`uri-name-route: стенд = ${new URL(BASE).host} | slug=${SLUG} | reuse designId=${DESIGN_ID.slice(0, 8)}… apiVersion=${API_VERSION}`);
 
-/** Все записи реестра с дочитыванием страниц (§13): меньше total → отказ, а не «посчитал что вижу». */
-async function pageAll(base) {
-  const first = await fetch(`${base}?page=1&pageSize=100`, { headers: H });
-  if (!first.ok) throw new Error(`список — HTTP ${first.status}`);
-  const head = await first.json();
-  const total = Number(head.total ?? (head.items || []).length);
-  let items = Array.isArray(head.items) ? head.items : [];
+async function json(url, opts) {
+  const r = await fetch(url, { headers: H, ...opts });
+  return { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) };
+}
+
+/** Канонический шаблон контента: активный документ с командой в эндпоинте и объявленным Request DTO. */
+async function template() {
+  const hd = await json(`${BASE}?page=1&pageSize=100`);
+  const total = Number(hd.body.total ?? 0);
+  let items = Array.isArray(hd.body.items) ? hd.body.items : [];
   let page = 1;
   while (items.length < total && page < 50) {
     page += 1;
-    const r = await fetch(`${base}?page=${page}&pageSize=100`, { headers: H });
-    if (!r.ok) throw new Error(`страница ${page} — HTTP ${r.status}`);
-    const chunk = (await r.json()).items || [];
+    const r = await json(`${BASE}?page=${page}&pageSize=100`);
+    const chunk = r.body.items || [];
     if (!chunk.length) break;
     items = items.concat(chunk);
   }
-  if (total > 0 && items.length < total) throw new Error(`не дочитано ${items.length} из ${total}`);
-  return items;
-}
-
-/**
- * Уборка осиротевших проб ЭТОГО инструмента (метка probe.tool в sourceFields).
- * Зачем: cleanup в finally не спасает, если процесс УБИТ извне — например `… | Select-Object -First N`
- * в PowerShell обрывает конвейер и убивает дочерний процесс до finally (проверено 2026-12-13: проба
- * `probe-route` осталась Published и всплыла в матрице как «ВНЕ identity-map»).
- */
-async function sweep() {
-  const items = await pageAll(BASE);
-  let removed = 0;
+  if (items.length < total) throw new Error(`не дочитано ${items.length} из ${total}`);
   for (const it of items.filter((i) => i.status !== "Deprecated")) {
-    const d = await (await fetch(`${BASE}/${it.commandApiId}`, { headers: H })).json();
-    if (String(d?.sourceFields?.["probe.tool"] ?? "") !== TOOL) continue;
-    const r = await fetch(`${BASE}/${it.commandApiId}/deprecate`, { method: "POST", headers: H, body: JSON.stringify({ reason: `orphan probe of ${TOOL}, swept`, expectedVersion: d.version }) });
-    console.log(`uri-name-route: sweep ${String(it.commandApiId).slice(0, 8)} (${d.status} v${d.version}) deprecate ${r.status}`);
-    if (r.ok) removed += 1;
+    const d = await json(`${BASE}/${it.commandApiId ?? it.id}`);
+    if ((d.body.requestDtos ?? []).some((x) => x?.name) && (d.body.endpoints ?? []).some((e) => e?.command)) return d.body;
   }
-  console.log(`uri-name-route: sweep — осиротевших проб убрано ${removed}`);
+  return null;
 }
 
-if (process.argv.includes("--sweep")) {
+async function main() {
+  if (!H["X-Gravitee-Api-Key"]) { console.error("uri-name-route: нет файла ключа"); return 2; }
   try {
-    await sweep();
-    process.exitCode = 0;
-  } catch (e) {
-    console.error(`uri-name-route: sweep не выполнен — ${e.message}`);
-    process.exitCode = 2;
-  }
-  // дальше не идём: режим уборки завершён (без process.exit — после сети он роняет libuv)
-} else {
+    let id = null;
+    let version = null;
 
-let id = null;
-let exitCode = 2;
-try {
-  // ПАГИНАЦИЯ (§13): список Command давно больше одной страницы (total 123 при pageSize 100), и активные
-  // документы могут лежать на второй. Первая версия читала только page=1 и падала «шаблон не собрать» —
-  // это ровно тот дефект, который мы втроём ловили весь день, теперь поймал меня через мой же preflight.
-  const list = await pageAll(`${BASE}`);
-  // шаблон должен иметь эндпоинт с командой и объявленный Request DTO: иначе Start/Publish отклонит
-  // (поймано на себе дважды: «unknown Request DTO» и «missing field command»)
-  const candidates = (list || []).filter((i) => i.status !== "Deprecated");
-  let src = null;
-  for (const c of candidates) {
-    const d = await (await fetch(`${BASE}/${c.commandApiId}`, { headers: H })).json();
-    if ((d.requestDtos ?? []).some((r) => r?.name) && (d.endpoints ?? []).some((e) => e?.command)) { src = d; break; }
-  }
-  if (!src) throw new Error("нет активного документа с командой в эндпоинте и объявленным Request DTO — шаблон не собрать");
-  const dtoName = (src.requestDtos ?? []).find((r) => r?.name).name;
-  const cmdName = (src.endpoints ?? []).find((e) => e?.command).command;
-  const content = {
-    contextName: src.contextName,
-    apiVersion: src.apiVersion,
-    endpoints: [{ method: "POST", uri: `/api/v1/${SLUG}`, command: cmdName, requestDto: dtoName, state: "New" }],
-    busEvents: [],
-    requestDtos: src.requestDtos ?? [],
-    responseDto: src.responseDto,
-    sourceFields: { "probe.tool": "check-uri-name-route" },
-  };
+    // 1) reuse: ищем наш документ по стабильному designId
+    const byDesign = await json(`${BASE}/by-design/${DESIGN_ID}`);
+    const existing = (Array.isArray(byDesign.body) ? byDesign.body : []).filter((d) => String(d?.status) !== "Deprecated").sort((a, b) => Number(b.version ?? 0) - Number(a.version ?? 0))[0];
 
-  const s = await fetch(BASE, { method: "POST", headers: H, body: JSON.stringify({ ...content, designId: randomUUID(), uriName: SLUG }) });
-  const sj = await s.json().catch(() => ({}));
-  if (!s.ok) throw new Error(`Start → ${s.status}: ${JSON.stringify(sj).slice(0, 180)}`);
-  id = sj.commandApiId ?? sj.id ?? sj.aggregateId;
-  console.log(`uri-name-route: Start ${s.status} v${sj.version} id=${String(id).slice(0, 8)}`);
-
-  const pub = await fetch(`${BASE}/${id}/publish`, { method: "POST", headers: H, body: JSON.stringify({ expectedVersion: sj.version }) });
-  const pj = await pub.json().catch(() => ({}));
-  console.log(`uri-name-route: Publish ${pub.status} status=${pj.status ?? "?"} reasons=${JSON.stringify(pj.reasons ?? []).slice(0, 120)}`);
-
-  const doc = await (await fetch(`${BASE}/${id}`, { headers: H })).json();
-  console.log(`uri-name-route: readback uriName=${JSON.stringify(doc.uriName ?? null)} | endpoints=${(doc.endpoints ?? []).map((e) => e.uri).join(",")}`);
-
-  const spec = await fetch(`${BASE}/${id}/openapi`, { headers: H });
-  const specText = await spec.text();
-  let paths = [];
-  try { paths = Object.keys(JSON.parse(specText).paths ?? {}); } catch { /* не JSON — оставим пусто */ }
-  const hasSlug = paths.some((p) => p.includes(`/${SLUG}`));
-  console.log(`uri-name-route: openapi ${spec.status} | путей ${paths.length} | содержит «/${SLUG}»: ${hasSlug}${paths.length ? ` | ${paths.slice(0, 3).join(", ")}` : ""}`);
-
-  const published = String(doc.status) === "Published";
-  exitCode = published && hasSlug ? 0 : 1;
-  console.log(exitCode === 0
-    ? "uri-name-route: OK — Publish прошёл, маршрут построен по slug (предпросмотр совпал с сервисом)"
-    : `uri-name-route: НЕ СОВПАЛО — published=${published}, slug в маршрутах=${hasSlug}`);
-} catch (e) {
-  console.error(`uri-name-route: ЗОНД НЕ ВЫПОЛНЕН — ${e.message}`);
-  exitCode = 2;
-} finally {
-  if (id) {
-    try {
-      const d = await (await fetch(`${BASE}/${id}`, { headers: H })).json();
-      const r = await fetch(`${BASE}/${id}/deprecate`, { method: "POST", headers: H, body: JSON.stringify({ reason: "uriName route probe, self-cleanup", expectedVersion: d?.version }) });
-      console.log(`uri-name-route: cleanup deprecate ${r.status}${r.ok ? "" : " — ПРОБА ОСТАЛАСЬ id=" + id}`);
-    } catch (e) {
-      console.error(`uri-name-route: cleanup НЕ ВЫПОЛНЕН — id=${id} (${e.message})`);
+    if (existing) {
+      id = existing.commandApiId ?? existing.id;
+      version = existing.version;
+      if (String(existing.status) === "Published") {
+        const rev = await json(`${BASE}/${id}/revise`, { method: "POST", body: JSON.stringify({ expectedVersion: version }) });
+        if (!rev.ok) throw new Error(`Revise → ${rev.status}: ${JSON.stringify(rev.body).slice(0, 140)}`);
+        version = rev.body.version ?? version;
+      }
+      console.log(`uri-name-route: reuse существующего id=${String(id).slice(0, 8)} v${version} (status=${existing.status})`);
+    } else {
+      const src = await template();
+      if (!src) throw new Error("нет активного документа с командой в эндпоинте и объявленным Request DTO — шаблон не собрать");
+      const dtoName = (src.requestDtos ?? []).find((r) => r?.name).name;
+      const cmdName = (src.endpoints ?? []).find((e) => e?.command).command;
+      const content = {
+        contextName: "probe: uriName route",
+        apiVersion: API_VERSION,
+        endpoints: [{ method: "POST", uri: `/api/v1/${SLUG}`, command: cmdName, requestDto: dtoName, state: "New" }],
+        busEvents: [],
+        requestDtos: src.requestDtos ?? [],
+        responseDto: src.responseDto,
+        sourceFields: { ...MARK },
+        uriName: SLUG, // ОБЯЗАТЕЛЬНО в Start: иначе uriName=null и валидатор ждёт путь от contextName
+      };
+      const started = await json(BASE, { method: "POST", body: JSON.stringify({ ...content, designId: DESIGN_ID }) });
+      if (!started.ok) throw new Error(`Start → ${started.status}: ${JSON.stringify(started.body).slice(0, 160)}`);
+      id = started.body.commandApiId ?? started.body.id ?? started.body.aggregateId;
+      version = started.body.version;
+      console.log(`uri-name-route: создан id=${String(id).slice(0, 8)} v${version}`);
     }
+
+    const pub = await json(`${BASE}/${id}/publish`, { method: "POST", body: JSON.stringify({ expectedVersion: version }) });
+    console.log(`uri-name-route: Publish ${pub.status} status=${pub.body.status ?? "?"} reasons=${JSON.stringify(pub.body.reasons ?? []).slice(0, 120)}`);
+    const doc = await json(`${BASE}/${id}`);
+    console.log(`uri-name-route: readback uriName=${JSON.stringify(doc.body.uriName ?? null)} | endpoints=${(doc.body.endpoints ?? []).map((e) => e.uri).join(",")}`);
+
+    const spec = await fetch(`${BASE}/${id}/openapi`, { headers: H });
+    const text = await spec.text();
+    let paths = [];
+    try { paths = Object.keys(JSON.parse(text).paths ?? {}); } catch { /* не JSON */ }
+    const hasSlug = paths.some((p) => p.includes(`/${SLUG}`));
+    console.log(`uri-name-route: openapi ${spec.status} | путей ${paths.length} | содержит «/${SLUG}»: ${hasSlug}${paths.length ? ` | ${paths.slice(0, 3).join(", ")}` : ""}`);
+
+    const published = String(doc.body.status) === "Published";
+    if (published && hasSlug) { console.log("uri-name-route: OK — Publish прошёл, маршрут построен по slug (предпросмотр совпал с сервисом)"); return 0; }
+    console.log(`uri-name-route: НЕ СОВПАЛО — published=${published}, slug в маршрутах=${hasSlug}`);
+    return 1;
+  } catch (e) {
+    console.error(`uri-name-route: ЗОНД НЕ ВЫПОЛНЕН — ${e.message}`);
+    return 2;
   }
 }
-process.exitCode = exitCode;
-}
+
+process.exitCode = await main();
