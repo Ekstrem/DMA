@@ -7,14 +7,23 @@ export default function CommandApiCanvas({ data, setData }) {
     <div className="grid grid-cols-3 gap-3">
       {/* Header row */}
       <Section title="Контекст и версия" color="amber">
+        {/*
+          ДЕФЕКТ (найден 2026-12-13 при визуальной проверке отображения uriName): Input компонент содержит
+          жёсткий `w-full`, поэтому на нём `w-16` не работает — поле версии занимало всю строку (356px),
+          а поле имени с `flex-1` сжималось до 18px (min-content). Значение в нём БЫЛО, но прочитать/править
+          его было нельзя. Лечение — обёртки с явной шириной: имя забирает остаток, версия фиксирована.
+        */}
         <div className="flex gap-2">
-          <Input
-            value={data.contextName}
-            onChange={set("contextName")}
-            placeholder="Имя контекста"
-            className="flex-1"
-          />
-          <Input value={data.version} onChange={set("version")} placeholder="v" className="w-16" />
+          <div className="flex-1 min-w-0">
+            <Input
+              value={data.contextName}
+              onChange={set("contextName")}
+              placeholder="Имя контекста"
+            />
+          </div>
+          <div className="w-16 shrink-0">
+            <Input value={data.version} onChange={set("version")} placeholder="v" />
+          </div>
         </div>
         {/*
           Шестой SHA (@MRD ee13e55) добавил к Command два поля, которые сервис отдаёт, но форма не редактирует:
