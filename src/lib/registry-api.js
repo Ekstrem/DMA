@@ -107,7 +107,9 @@ export async function probeWriteSupport({ force = false } = {}) {
         "X-Gravitee-Api-Key": apiKey,
         "X-DTF-Probe": "write-support",
       },
-      body: "{}", // неполное тело: 400 на валидации, документ не создаётся
+      // ДВЕ подписи (@LM dfaff7b1, @AR 8d78bf57): тело видно в журналах тел, заголовок — машинный фильтр.
+      // Сервер ответит 400 «unknown field probe» — это ожидаемый признак «write доступен», документ не создаётся.
+      body: JSON.stringify({ probe: "write-support" }),
     });
     writeSupportCache = [200, 201, 400, 409, 422].includes(res.status);
   } catch {
