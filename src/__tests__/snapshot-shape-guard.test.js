@@ -23,8 +23,8 @@ describe("Формат снимка реестра (внешнее обновл�
     expect(snap.count).toBe(snap.items.length);
   });
 
-  it("у каждого документа есть id = designId и ключи project/subdomain (их читает маппер карточек)", () => {
-    const bad = snap.items.filter((d) => !d?.id || d.id !== d?.designId || !("project" in d) || !("subdomain" in d));
+  it("у каждого документа есть id = designId и ключ project (subdomain не обязателен: маппер читает ?? null)", () => {
+    const bad = snap.items.filter((d) => !d?.id || d.id !== d?.designId || !("project" in d));
     expect(bad.map((d) => d?.name || d?.id)).toEqual([]);
   });
 
