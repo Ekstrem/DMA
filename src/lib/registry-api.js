@@ -189,7 +189,22 @@ export function mockDocument(item) {
 
 /** Реестр: live → GET {base}?…, иначе снимок + демо Chat. Форма CanvasListResponse в обоих режимах. */
 export async function listCanvases(params = {}) {
-  if (!isLiveMode()) return listSnapshot(params);
+  // ДЕФЕКТ 2026-12-13 (@AR cc7f8a88, витрина): владелец не видел банк и шоп. Причина НЕ в пагинации
+  // сервиса (живой API отдаёт всё), а в СНИМКЕ: src/data/bcc-snapshot.json содержал 21 документ без
+  // CreditBank/EShop, а режим снимка к тому же пагинировал и НЕ дочитывал страницы (цикл был только в
+  // live-ветке). Итог: витрина показывала первые 50 из 105 и группы были обрезаны (Chat 2 вместо 24).
+  // Поэтому дочитывание теперь ОБЩЕЕ для обоих режимов.
+  if (!isLiveMode()) {
+    const first = listSnapshot(params);
+    // Явная пагинация (page/pageSize в параметрах) — контрактный вызов, отдаём ровно запрошенную
+    // страницу. Витрина зовёт БЕЗ этих параметров и получает весь отфильтрованный реестр: сначала
+    // узнаём total «пробной» страницей, затем одним вызовом берём всё (снимок локальный — сеть не нужна).
+    const wantsPaging = params.page !== undefined || params.pageSize !== undefined;
+    if (wantsPaging) return first;
+    const total = Number(first?.total ?? (first?.items?.length ?? 0));
+    const all = listSnapshot({ ...params, page: 1, pageSize: Math.max(total, 1) });
+    return { ...all, page: 1 };
+  }
   const qs = new URLSearchParams(
     Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "")
   ).toString();

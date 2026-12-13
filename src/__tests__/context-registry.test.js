@@ -174,7 +174,9 @@ describe("FE-007: реестр по GET через Gravitee", () => {
 
   it("метка режима: live — «preview · live», иначе — «snapshot · <дата> · <count>» (FE-011)", () => {
     expect(registryModeLabel(true)).toBe("preview · live");
-    expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · 2026-12-10 · ${SNAPSHOT_META.count}`);
+    // дата снимка берётся ИЗ ДАННЫХ, а не хардкодом: снимок обновляется, и хардкод «2026-12-10» ловил
+    // не регресс, а устаревшую дату
+    expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · ${String(SNAPSHOT_META.fetchedAt).slice(0, 10)} · ${SNAPSHOT_META.count}`);
     expect(registryModeLabel(false, SNAPSHOT_META)).not.toMatch(/live|демо/i);
     expect(isLiveMode()).toBe(true); // в live-режиме метка preview показывается
   });
