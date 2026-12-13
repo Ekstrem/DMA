@@ -76,15 +76,31 @@ if (process.argv.includes("--sweep")) {
     console.error(`uri-name-diff: sweep не выполнен — ${e.message}`);
     process.exitCode = 2;
   }
-  process.exit(process.exitCode);
-}
-
+} else {
+// БЕЗ process.exit в конце режима sweep: после сетевых вызовов он роняет libuv на Windows (0xC0000409) —
+// второй такой случай за сутки. Обычный прогон живёт в этой ветке else и завершает файл.
 try {
   // канонический шаблон контента: любой АКТИВНЫЙ документ (Published приоритетом). До 2026-12-13 брался
   // только Published — после чистки проб @DO Published в command-apis стало 0, и зонд падал с exit 2
   // («шаблон взять неоткуда»). Ограничение было дефектом прибора, а не состояния стенда.
-  const list = await (await fetch(`${BASE}?page=1&pageSize=100`, { headers: H })).json();
-  const items = (list.items || []).filter((i) => i.status !== "Deprecated");
+  // ПАГИНАЦИЯ (§13): активные документы могут быть не на первой странице (total 123 при pageSize 100 —
+  // первая страница целиком Deprecated). Одностраничная выборка давала «нет шаблона» на ровном месте.
+  const firstRes = await fetch(`${BASE}?page=1&pageSize=100`, { headers: H });
+  if (!firstRes.ok) throw new Error(`список — HTTP ${firstRes.status}`);
+  const head = await firstRes.json();
+  const totalCount = Number(head.total ?? (head.items || []).length);
+  let all = Array.isArray(head.items) ? head.items : [];
+  let pg = 1;
+  while (all.length < totalCount && pg < 50) {
+    pg += 1;
+    const r = await fetch(`${BASE}?page=${pg}&pageSize=100`, { headers: H });
+    if (!r.ok) throw new Error(`страница ${pg} — HTTP ${r.status}`);
+    const chunk = (await r.json()).items || [];
+    if (!chunk.length) break;
+    all = all.concat(chunk);
+  }
+  if (totalCount > 0 && all.length < totalCount) throw new Error(`не дочитано ${all.length} из ${totalCount}`);
+  const items = all.filter((i) => i.status !== "Deprecated");
   const sample = items.find((i) => i.status === "Published") ?? items[0];
   if (!sample) throw new Error("нет ни одного активного Command-документа — шаблон взять неоткуда");
   const src = await (await fetch(`${BASE}/${sample.commandApiId}`, { headers: H })).json();
@@ -146,3 +162,4 @@ try {
   for (const id of created) await cleanup(id);
 }
 process.exitCode = exitCode;
+}
