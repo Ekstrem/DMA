@@ -656,7 +656,12 @@ def main():
         sfh = doc.get("sourceFieldsHash", MISSING)
         status = str(doc.get("status", "?"))
         hash_shown = str(sfh)[:8] if isinstance(sfh, str) else show(sfh)
-        print(f"  {name:22} {status:12} sourceFields={len(src)} ключей  sfHash={hash_shown}")
+        me_c = doc.get("modelEdition", MISSING)
+        rev_c = doc.get("revision", MISSING)
+        print(
+            f"  {name:22} {status:12} sourceFields={len(src)} ключей  sfHash={hash_shown}"
+            f"  modelEdition={show(me_c)} revision={show(rev_c)}"
+        )
         if phase == "after":
             if sfh is MISSING:
                 problems.append(f"форма canvas.{name}: sourceFieldsHash отсутствует (ключа нет)")
