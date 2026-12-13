@@ -1,4 +1,4 @@
-/**
+﻿/**
  * e2e @TE — селекторы ТОЛЬКО по ролям/текстам контракта FE-014 (Loop/5-backlog/fe/FE-014-ui-labels.md).
  * CSS-структура UI — не контракт (§8), на неё не опираемся.
  *
@@ -13,7 +13,7 @@ const TABS = ["0. Контекст", "1. BC Canvas", "2. Aggregate", "3. Command
 
 test.describe("Шапка и вкладки (FE-014 §1)", () => {
   test("заголовок и вкладки видимы при старте", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     await expect(page.getByText("DDD Discovery Canvas")).toBeVisible();
     for (const label of TABS) {
       await expect(page.getByRole("button", { name: label })).toBeVisible();
@@ -21,14 +21,14 @@ test.describe("Шапка и вкладки (FE-014 §1)", () => {
   });
 
   test("кнопки шапки: очистить, экспорт .md, все 5", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     await expect(page.getByRole("button", { name: "↺ Очистить" })).toBeVisible();
     await expect(page.getByRole("button", { name: "↓ Скачать .md" })).toBeVisible();
     await expect(page.getByRole("button", { name: "↓ Все 5" })).toBeVisible();
   });
 
   test("вкладка 0 не экспортируется: на реестре экспорт .md даёт тост, файл-кнопки не ломают страницу", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     await page.getByRole("button", { name: "↓ Скачать .md" }).click();
     // вкладка 0 (реестр) не экспортируется — тоста «✓ <файл>» быть не должно
     await expect(page.getByText(/^✓ .*\.md$/)).toHaveCount(0, { timeout: 1000 });
@@ -37,7 +37,7 @@ test.describe("Шапка и вкладки (FE-014 §1)", () => {
 
 test.describe("Вкладка 0 — реестр контекстов (FE-014 §2)", () => {
   test("заголовок секции, поиск, кнопки создания и настроек", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     await expect(page.getByText("0. Реестр контекстов")).toBeVisible();
     await expect(page.getByPlaceholder("Поиск по имени (q)…")).toBeVisible();
     await expect(page.getByRole("button", { name: "+ Создать новый" })).toBeVisible();
@@ -45,7 +45,7 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
   });
 
   test("метка режима: источник и время снимка (старый «snapshot · дата · N» тоже принимается)", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     // @LM b04c6e77 / fc7c4e2f: бейдж обязан печатать ИСТОЧНИК и ВРЕМЯ; принимаем три формы
     const label = page.getByText(
       /(snapshot · \d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}Z)? · \d+)|(снимок от \d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})/,
@@ -66,12 +66,12 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
   });
 
   test("Актуальный снимок: пометки «снимок устарел» НЕТ (готовый негативный кейс @FE)", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     await expect(page.getByText("⚠ снимок устарел · статусы не актуальны")).toHaveCount(0);
   });
 
   test("витрина: якоря data-registry-* (источник, сборка, два числа, демо) — @LM fc7c4e2f", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     for (const anchor of [
       "data-registry-source",
       "data-registry-build",
@@ -84,7 +84,7 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
   });
 
   test("таблица: заголовки столбцов и два числа итога («Контекстов: N», «записей: M»)", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     // PR #110: главное число витрины — КОНТЕКСТЫ, записи реестра — вторичной строкой
     await expect(page.getByText(/^Контекстов: \d+/).first()).toBeVisible({ timeout: 15000 });
     await expect(page.getByText(/^записей: \d+/).first()).toBeVisible();
@@ -92,7 +92,7 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
   });
 
   test("поиск по имени фильтрует реестр", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     const totalCell = page.getByText(/^Контекстов: \d+/).first();
     await expect(totalCell).toBeVisible({ timeout: 15000 });
     const before = await totalCell.innerText();
@@ -107,7 +107,7 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
 
 test.describe("Выбор контекста → канвас (клиентский путь)", () => {
   test("Выбрать: раскрывает группу, загружает контекст с серверным состоянием, панель команд видима", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     // группы свёрнуты по умолчанию — раскрываем первую строку проекта и выбираем первый контекст
     const projectRow = page.locator("tr[data-registry-project]").first();
     await expect(projectRow).toBeVisible({ timeout: 15000 });
@@ -123,7 +123,7 @@ test.describe("Выбор контекста → канвас (клиентск�
   });
 
   test("выбор не переводит форму в Draft: состояние документа совпадает с реестром, Start не имитируется", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     await page.locator("tr[data-registry-project]").first().click();
     await page.getByRole("button", { name: "Выбрать" }).first().click();
     // статус в панели — серверный статус документа из реестра, не «черновик формы»
@@ -133,7 +133,7 @@ test.describe("Выбор контекста → канвас (клиентск�
 
 test.describe("Панель команд (FE-014 §3): состояния кнопок по статусу документа", () => {
   test("Опубликовать активна только в Draft на сервере; Вернуть в черновик — только в Published", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     await page.locator("tr[data-registry-project]").first().click();
     await page.getByRole("button", { name: "Выбрать" }).first().click();
     await page.getByRole("button", { name: "1. BC Canvas" }).click();
@@ -155,7 +155,7 @@ test.describe("Панель команд (FE-014 §3): состояния кно
   });
 
   test("поле причины устаревания присутствует, Устареть выключен без причины", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     await page.locator("tr[data-registry-project]").first().click();
     await page.getByRole("button", { name: "Выбрать" }).first().click();
     await page.getByRole("button", { name: "1. BC Canvas" }).click();
@@ -166,7 +166,7 @@ test.describe("Панель команд (FE-014 §3): состояния кно
 
 test.describe("Вкладки 1–5 — секции канвасов (FE-014 §4–§7)", () => {
   test("вкладка 1 BC Canvas: секции и подсказки", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     await page.getByRole("button", { name: "1. BC Canvas" }).click();
     for (const title of ["1. Имя контекста", "2. Назначение", "3. Стратегическая классификация", "10. Зависимости / интеграции"]) {
       await expect(page.getByText(title)).toBeVisible();
@@ -174,7 +174,7 @@ test.describe("Вкладки 1–5 — секции канвасов (FE-014 §
   });
 
   test("вкладка 2 Aggregate: секции формы", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     await page.getByRole("button", { name: "2. Aggregate" }).click();
     await expect(page.getByText("1. Name")).toBeVisible();
     await expect(page.getByText("3. State Transitions")).toBeVisible();
@@ -182,7 +182,7 @@ test.describe("Вкладки 1–5 — секции канвасов (FE-014 §
   });
 
   test("вкладка 3 Command API: секции контракта", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     await page.getByRole("button", { name: "3. Command API" }).click();
     await expect(page.getByText("Контекст и версия")).toBeVisible();
     await expect(page.getByText("Response DTO (единый для всех команд)")).toBeVisible();
@@ -190,14 +190,14 @@ test.describe("Вкладки 1–5 — секции канвасов (FE-014 §
   });
 
   test("вкладка 4 Query API: секции контракта", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     await page.getByRole("button", { name: "4. Query API" }).click();
     await expect(page.getByText("Потребители", { exact: true })).toBeVisible();
     await expect(page.getByText("Response DTO").first()).toBeVisible();
   });
 
   test("вкладка 5 MV: секции и viewKey только чтение", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     await page.getByRole("button", { name: "5. MV" }).click();
     await expect(page.getByText("Обзор проекций")).toBeVisible();
     await expect(page.getByText("Проекционные правила")).toBeVisible();
@@ -207,7 +207,7 @@ test.describe("Вкладки 1–5 — секции канвасов (FE-014 §
 
 test.describe("Агрегат из снимка 03-ddd (FE-014 §5)", () => {
   test("контекст «Сообщения (Messages)»: бейдж «заполнено из снимка 03-ddd» и агрегат Message", async ({ page }) => {
-    await page.goto("/");
+    await page.goto(process.env.E2E_APP_URL || "/");
     // режим «один открыт»: раскрываем конкретно группу проекта Chat
     const chatRow = page.locator('tr[data-registry-project="Chat"]');
     try {
@@ -231,6 +231,7 @@ test.describe("Агрегат из снимка 03-ddd (FE-014 §5)", () => {
     await expect(page.getByText(/Агрегат: Message|Агрегат контекста:/).first()).toBeVisible();
   });
 });
+
 
 
 
