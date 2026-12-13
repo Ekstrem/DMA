@@ -36,6 +36,11 @@ describe("Прод не дефолт для приборов", () => {
     expect(offenders).toEqual([]);
   });
 
+  it("ключ прода тоже не дефолт: путь к файлу ключа не зашит ни в одном приборе", () => {
+    const offenders = files.filter((p) => /secrets[\\/]bcc-preview-apikey/.test(readFileSync(p, "utf8"))).map(rel);
+    expect(offenders).toEqual([]);
+  });
+
   it("МУТАЦИЯ: без env прибор обязан отказаться (exit 2), а не идти на прод", () => {
     const saved = { ...process.env };
     try {

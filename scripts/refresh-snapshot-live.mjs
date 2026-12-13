@@ -13,7 +13,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const KEY_FILE = process.env.BCC_API_KEY_FILE || "C:/Users/About/Documents/DTF/secrets/bcc-preview-apikey.txt";
+const KEY_FILE = (process.env.BCC_API_KEY_FILE || process.env.BCC_API_KEY || "").trim();
+if (!KEY_FILE) { console.error("НЕ ПРОВЕРЕНО: BCC_API_KEY_FILE/BCC_API_KEY не задан — ключ берётся только из окружения"); process.exit(2); }
 import { resolveHost, failTarget } from "./lib/target.mjs";
 const HOST = (() => { try { return resolveHost("LIVE_HOST"); } catch (e) { failTarget(e); } })();;
 const BASE = `${HOST}/api/v1/bounded-contexts`;

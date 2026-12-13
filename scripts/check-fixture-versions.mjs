@@ -10,7 +10,8 @@
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 
-const KEY_FILE = (process.env.BCC_API_KEY_FILE || "C:/Users/About/Documents/DTF/secrets/bcc-preview-apikey.txt").trim();
+const KEY_FILE = (process.env.BCC_API_KEY_FILE || process.env.BCC_API_KEY || "").trim();
+if (!KEY_FILE) { console.error("НЕ ПРОВЕРЕНО: BCC_API_KEY_FILE/BCC_API_KEY не задан — ключ берётся только из окружения"); process.exit(2); }
 if (!fs.existsSync(KEY_FILE)) { console.error("fixture-versions: нет файла ключа"); process.exitCode = 2; }
 else {
   const KEY = fs.readFileSync(KEY_FILE, "utf8").trim();
