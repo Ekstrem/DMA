@@ -1,4 +1,4 @@
-﻿/**
+/**
  * e2e @TE — селекторы ТОЛЬКО по ролям/текстам контракта FE-014 (Loop/5-backlog/fe/FE-014-ui-labels.md).
  * CSS-структура UI — не контракт (§8), на неё не опираемся.
  *
@@ -52,6 +52,17 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
     );
     await expect(label.first()).toBeVisible();
     await expect(page.getByText("preview · live")).toHaveCount(0);
+    // свежесть снимка (@DO c9c7cfc4): включается env E2E_MAX_SNAPSHOT_AGE_H, по умолчанию не проверяем
+    const maxAge = Number(process.env.E2E_MAX_SNAPSHOT_AGE_H || "0");
+    if (maxAge > 0) {
+      const text = await label.first().innerText();
+      const m = /снимок от (\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})/.exec(text);
+      expect(m, `время снимка не найдено в бейдже: ${text}`).toBeTruthy();
+      const [, date, hh, mm] = m;
+      const snapshotAt = new Date(`${date}T${hh}:${mm}:00Z`);
+      const ageH = (Date.now() - snapshotAt.getTime()) / 3_600_000;
+      expect(ageH, `снимок старше ${maxAge} ч (${text})`).toBeLessThanOrEqual(maxAge);
+    }
   });
 
   test("Актуальный снимок: пометки «снимок устарел» НЕТ (готовый негативный кейс @FE)", async ({ page }) => {
