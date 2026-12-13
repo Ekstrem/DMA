@@ -12,6 +12,7 @@
     "check:sections-snapshot": "node scripts/check-sections-snapshot.mjs",
     "check:list-item-contract": "node scripts/check-list-item-contract.mjs",
     "check:source-fields-diff": "node scripts/check-source-fields-diff.mjs",
+    "check:uri-name-diff": "node scripts/check-uri-name-diff.mjs",
     "release:noop-save-gate": "node scripts/release-noop-save-gate.mjs",
     "lint": "eslint src",
     "test": "vitest run",
