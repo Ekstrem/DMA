@@ -35,6 +35,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [live, setLive] = useState(isLiveMode());
   const [openKey, setOpenKeyRaw] = useState(designId ? "__auto" : null);
+  const [historyOpen, setHistoryOpen] = useState(false); // «История проб» свёрнута по умолчанию (@LM d692c510)
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(q), 250);
@@ -92,7 +93,13 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
   const demoCount = items.filter((it) => it?.demo === true).length;
   const registryItems = items.filter((it) => it?.demo !== true);
   const registryTotal = Math.max((state.data?.total ?? 0) - demoCount, registryItems.length);
-  const groups = groupByProject(items);
+  // DoR §9.1 (@LM d692c510): СПИСОК ПО УМОЛЧАНИЮ — ТОЛЬКО АКТИВНЫЕ. Deprecated — это история ПРОБ
+  // (60 строк: 43 «FE021 noop-probe», 4 «FE-001 stage2 probe», 8 «Probe …» @AR и т.д.; продуктовых deprecated —
+  // ноль). Владелец на скрине видел их как КОНТЕКСТЫ — это дефект отображения, а не данных: зачистки нет,
+  // Deprecated терминален и DELETE-маршрута нет. Поэтому они уходят в СВЁРНУТУЮ секцию «История проб (N)».
+  const activeItems = items.filter((it) => String(it?.status ?? "") !== "Deprecated");
+  const deprecatedItems = items.filter((it) => String(it?.status ?? "") === "Deprecated");
+  const groups = groupByProject(activeItems);
   // Пожелание владельца 2026-12-11: «смотрю субдомен DTF, остальные свёрнуты». Режим «один открыт».
   // Сворачиваем самый нижний уровень, который реально есть в данных: субдомены, если они заполнены
   // (иначе их строки не рисуются), иначе — сами проекты. Ничего не выдумываем: на стенде субдоменов
@@ -284,6 +291,37 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
                 );
               })}
             </table>
+          )}
+          {/* ИСТОРИЯ ПРОБ — свёрнутая секция (DoR §9.1, @LM d692c510). Владелец видел эти строки как контексты;
+              на самом деле это следы контрактных проб: Deprecated терминален, DELETE-маршрута нет, поэтому они
+              остаются в реестре навсегда. Показываем отдельно, по умолчанию свёрнуто, с явной подписью. */}
+          {state.status === "ready" && deprecatedItems.length > 0 && (
+            <div className="mt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setHistoryOpen((v) => !v)}
+                data-registry-history-toggle
+                data-open={historyOpen ? "true" : "false"}
+                className="w-full text-left px-3 py-2 text-xs text-slate-500 hover:bg-slate-50 select-none"
+              >
+                <span className="inline-block w-4 text-slate-400" aria-hidden="true">{historyOpen ? "▾" : "▸"}</span>
+                <span className="font-medium" data-registry-history-count>{`История проб (${deprecatedItems.length})`}</span>
+                <span className="ml-2 text-slate-400">— это не контексты: следы контрактных проб в статусе Deprecated (удаления в реестре нет)</span>
+              </button>
+              {historyOpen && (
+                <table className="w-full text-xs text-slate-500" data-registry-history>
+                  <tbody>
+                    {deprecatedItems.map((item) => (
+                      <tr key={item.designId} className="border-t border-slate-100">
+                        <td className="px-3 py-1 pl-7">{item.name}</td>
+                        <td className="px-3 py-1">{statusBadge(item.status)}</td>
+                        <td className="px-3 py-1 text-slate-400">{item.updatedAt}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           )}
         </div>
 

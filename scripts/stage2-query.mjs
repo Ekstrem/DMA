@@ -36,7 +36,14 @@ async function call(method, path, body, extra = {}) {
   return { status: res.status, json, text };
 }
 
-const designId = crypto.randomUUID();
+// ЗАПИСЬ ТОЛЬКО ПО ГЕЙТУ (владелец 2026-12-13: на проде тестить мусором запрещено). Раньше здесь был
+// crypto.randomUUID() — каждый прогон создавал НОВЫЙ документ в реестре (так появились 43 «FE021 noop-probe»
+// и 4 «FE-001 stage2 probe (corr)», которые уже не удалить: Deprecated терминален). Теперь designId —
+// фиксированный (PROBE_DESIGN_ID или reuse-фикстура), запись требует PROBE_ALLOW_WRITE=1, прод-хост —
+// PROBE_ALLOW_PROD=1.
+import { resolveProbeWrite, failProbe } from "./lib/probe-target.mjs";
+const PROBE = (() => { try { return resolveProbeWrite("stage2-query"); } catch (e) { failProbe(e); } })();
+const designId = PROBE.designId;
 const apiVersion = "1.0.0";
 
 /** Документ по DTO: только GET-эндпоинты (контракт Query — read-side), uri = /api/v1/<contextName>. */
