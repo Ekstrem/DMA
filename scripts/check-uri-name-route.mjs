@@ -20,13 +20,36 @@ const H = { Accept: "application/json", "X-Gravitee-Api-Key": KEY, "Content-Type
 const SLUG = process.env.PROBE_SLUG || "probe-route";
 console.log(`uri-name-route: стенд = ${new URL(BASE).host} | slug=${SLUG}`);
 
+/** Все записи реестра с дочитыванием страниц (§13): меньше total → отказ, а не «посчитал что вижу». */
+async function pageAll(base) {
+  const first = await fetch(`${base}?page=1&pageSize=100`, { headers: H });
+  if (!first.ok) throw new Error(`список — HTTP ${first.status}`);
+  const head = await first.json();
+  const total = Number(head.total ?? (head.items || []).length);
+  let items = Array.isArray(head.items) ? head.items : [];
+  let page = 1;
+  while (items.length < total && page < 50) {
+    page += 1;
+    const r = await fetch(`${base}?page=${page}&pageSize=100`, { headers: H });
+    if (!r.ok) throw new Error(`страница ${page} — HTTP ${r.status}`);
+    const chunk = (await r.json()).items || [];
+    if (!chunk.length) break;
+    items = items.concat(chunk);
+  }
+  if (total > 0 && items.length < total) throw new Error(`не дочитано ${items.length} из ${total}`);
+  return items;
+}
+
 let id = null;
 let exitCode = 2;
 try {
-  const list = await (await fetch(`${BASE}?page=1&pageSize=100`, { headers: H })).json();
+  // ПАГИНАЦИЯ (§13): список Command давно больше одной страницы (total 123 при pageSize 100), и активные
+  // документы могут лежать на второй. Первая версия читала только page=1 и падала «шаблон не собрать» —
+  // это ровно тот дефект, который мы втроём ловили весь день, теперь поймал меня через мой же preflight.
+  const list = await pageAll(`${BASE}`);
   // шаблон должен иметь эндпоинт с командой и объявленный Request DTO: иначе Start/Publish отклонит
   // (поймано на себе дважды: «unknown Request DTO» и «missing field command»)
-  const candidates = (list.items || []).filter((i) => i.status !== "Deprecated");
+  const candidates = (list || []).filter((i) => i.status !== "Deprecated");
   let src = null;
   for (const c of candidates) {
     const d = await (await fetch(`${BASE}/${c.commandApiId}`, { headers: H })).json();

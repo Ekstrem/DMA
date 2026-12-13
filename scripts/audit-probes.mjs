@@ -62,6 +62,7 @@ async function pageAll(artifact) {
 
 let found = 0;
 let unseen = 0; // артефакты, где ни одно поле имени не заполнено — судить о пробах НЕЛЬЗЯ
+let fatal = false; // сетевой/страничный отказ: итог не печатаем
 try {
   for (const a of ARTIFACTS) {
     const items = await pageAll(a.path);
@@ -103,9 +104,13 @@ try {
   }
 } catch (e) {
   console.error(`audit-probes: ${e.message}`);
-  process.exit(2);
+  // БЕЗ process.exit: после сетевых вызовов он роняет libuv на Windows (ассерт UV_HANDLE_CLOSING,
+  // код 0xC0000409) — второй такой случай за сутки. Код выставляем, итог не печатаем.
+  fatal = true;
+  process.exitCode = 2;
 }
 
+if (!fatal) {
 console.log(`\nИТОГ: активных проб по реестру (не по ролям) = ${found}`);
 if (warnings.length) {
   console.log(`\nПРЕДУПРЕЖДЕНИЕ (третий признак, @AR b4a25d5c): активных с apiVersion вне ${CANON_VERSION} — ${warnings.length}`);
@@ -122,4 +127,5 @@ if (unseen > 0) {
 } else {
   console.log(found === 0 ? "audit-probes: OK — активных проб нет" : "audit-probes: ЕСТЬ активные пробы — список выше, чистить по регламенту cutover §5");
   process.exitCode = found === 0 ? 0 : 1;
+}
 }
