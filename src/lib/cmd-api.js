@@ -391,10 +391,9 @@ async function liveCmdCommand(kind, cmd, { designId, reason }) {
   // canonical-шаблон предзаполняется: без него Publish отклоняется валидацией литералов
   const responseDto = cmd.responseDtoCanonical ?? CANONICAL_RESPONSE_DTO;
   const id = cmd._apiId;
-  // ADR-005: ось конкурентности — expectedRevision. Старый стенд (до выкатки) её не знает и отвергает
-  // незнакомое поле, поэтому для документа БЕЗ revision отправляем прежний expectedVersion.
-  // Это переходный выбор по ФАКТУ ответа, а не «алиас»: после выкатки ветка expectedVersion не используется.
-  const concurrent = cmd._apiRevision != null ? { expectedRevision: cmd._apiRevision } : { expectedVersion: cmd._apiVersion };
+  // ADR-005 (@AR 91e822b0): ось конкурентности — ТОЛЬКО expectedRevision. Alias expectedVersion не возвращаем:
+  // легаси-маппинг допускается лишь на ЧТЕНИИ (v7 → modelEdition 1.6 / revision 7), не на записи.
+  const concurrent = { expectedRevision: cmd._apiRevision };
   if (kind === "start") {
     if (!designId) throw new CommandError(0, "Нет designId — выберите контекст во вкладке 0");
     const r = await liveJson("POST", "", { designId, ...doc, ...extra, responseDto });

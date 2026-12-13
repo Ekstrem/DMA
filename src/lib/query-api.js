@@ -155,7 +155,9 @@ export function detailToQueryState(d) {
     _apiId: d.queryApiId,
     _designId: d.designId,
     _apiVersionKey: d.apiVersion,
-    _apiVersion: d.version,
+    _apiRevision: d.revision ?? null,
+    _modelEdition: d.modelEdition ?? null,
+    _apiVersion: d.version ?? null,
     _apiStatus: d.status,
     contextName: d.contextName ?? "",
     version: d.apiVersion ?? "",
@@ -493,6 +495,8 @@ function fromLiveQuery(r, q, designId) {
     ...q,
     _apiId: r?.queryApiId ?? q._apiId,
     _designId: r?.designId ?? designId ?? q._designId,
+    _apiRevision: r?.revision ?? q._apiRevision ?? null,
+    _modelEdition: r?.modelEdition ?? q._modelEdition ?? null,
     _apiVersion: r?.version ?? q._apiVersion,
     _apiVersionKey: r?.apiVersion ?? q._apiVersionKey,
     _apiStatus: r?.status ?? q._apiStatus,
@@ -505,7 +509,8 @@ function fromLiveQuery(r, q, designId) {
 async function liveQueryCommand(kind, q, { designId, reason }) {
   const doc = queryStateToDocument(q);
   const id = q._apiId;
-  const expectedVersion = q._apiVersion;
+  // ADR-005: на записи только expectedRevision (alias expectedVersion не отправляем)
+  const concurrent = { expectedRevision: q._apiRevision };
   if (kind === "start") {
     if (!designId) throw new CommandError(0, "Нет designId — выберите контекст во вкладке 0");
     const r = await liveJson("POST", "", { designId, ...doc });
@@ -513,10 +518,10 @@ async function liveQueryCommand(kind, q, { designId, reason }) {
   }
   if (!id) throw new CommandError(0, "Документ ещё не создан: сначала Start");
   if (kind === "save") {
-    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion, ...doc });
+    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { ...concurrent, ...doc });
     return fromLiveQuery(r, q);
   }
-  const body = kind === "deprecate" ? { expectedVersion, reason } : { expectedVersion };
+  const body = kind === "deprecate" ? { ...concurrent, reason } : { ...concurrent };
   const r = await liveJson("POST", `/${encodeURIComponent(id)}/${kind}`, body);
   return fromLiveQuery(r, q);
 }

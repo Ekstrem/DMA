@@ -61,7 +61,7 @@ async function ensureDoc(designId, content) {
   const id = doc.commandApiId ?? doc.id;
   let version = doc.version;
   if (String(doc.status) === "Published") {
-    const rev = await json(`${BASE}/${id}/revise`, { method: "POST", body: JSON.stringify({ expectedVersion: version }) });
+    const rev = await json(`${BASE}/${id}/revise`, { method: "POST", body: JSON.stringify({ expectedRevision: Number(doc0?.body?.revision ?? version) }) });
     if (!rev.ok) throw new Error(`Revise → ${rev.status}: ${JSON.stringify(rev.body).slice(0, 160)}`);
     version = rev.body.version ?? version;
   }
@@ -75,7 +75,7 @@ async function scenario(label, field, from, to, extra = {}) {
   const { id, version, created } = await ensureDoc(designId, content);
   const doc0 = await json(`${BASE}/${id}`);
   // ADR-005: expectedRevision, если стенд его отдаёт; иначе прежний expectedVersion (документ старого стенда)
-  const conc = (d) => (d?.revision !== undefined && d?.revision !== null ? { expectedRevision: Number(d.revision) } : { expectedVersion: version });
+  const conc = (d) => ({ expectedRevision: Number(d?.revision) });
   const rev0 = doc0.body?.revision ?? null; // легаси: поля нет — тогда «не наблюдаем»
   const withMark = (v) => (field === "sourceFields" ? { ...(v ?? {}), ...MARK } : { ...MARK });
   const same = (got, want) => (typeof want === "string" ? got === want : Boolean(got) && Object.entries(want).every(([k, v]) => JSON.stringify(got?.[k] ?? null) === JSON.stringify(v)));
@@ -116,7 +116,7 @@ async function main() {
       const d = await json(`${BASE}/${it.commandApiId ?? it.id}`);
       const sf = d.body?.sourceFields ?? {};
       if (String(sf["probe.tool"] ?? "") !== TOOL || sf["probe.reuse"] === true) continue;
-      const res = await json(`${BASE}/${it.commandApiId ?? it.id}/deprecate`, { method: "POST", body: JSON.stringify({ reason: `orphan probe of ${TOOL}, swept`, expectedVersion: d.body.version }) });
+      const res = await json(`${BASE}/${it.commandApiId ?? it.id}/deprecate`, { method: "POST", body: JSON.stringify({ reason: `orphan probe of ${TOOL}, swept`, expectedRevision: Number(d.body.revision ?? d.body.version) }) });
       console.log(`uri-name-diff: sweep ${String(it.commandApiId ?? it.id).slice(0, 8)} deprecate ${res.status}`);
       if (res.ok) removed += 1;
     }

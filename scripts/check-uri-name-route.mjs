@@ -67,7 +67,7 @@ async function main() {
       id = existing.commandApiId ?? existing.id;
       version = existing.version;
       if (String(existing.status) === "Published") {
-        const revBody = existing.revision != null ? { expectedRevision: Number(existing.revision) } : { expectedVersion: version };
+        const revBody = { expectedRevision: Number(existing.revision) };
         const rev = await json(`${BASE}/${id}/revise`, { method: "POST", body: JSON.stringify(revBody) });
         if (!rev.ok) throw new Error(`Revise → ${rev.status}: ${JSON.stringify(rev.body).slice(0, 140)}`);
         version = rev.body.version ?? version;
@@ -99,7 +99,7 @@ async function main() {
     // ADR-005: ось конкурентности — revision. Читаем состояние ДО публикации (doc определялся ниже — это была
     // ошибка «Cannot access 'doc' before initialization»); для старого стенда (нет revision) — expectedVersion.
     const pre = await json(`${BASE}/${id}`);
-    const pubBody = pre.body?.revision != null ? { expectedRevision: Number(pre.body.revision) } : { expectedVersion: version };
+    const pubBody = { expectedRevision: Number(pre.body.revision) };
     const pub = await json(`${BASE}/${id}/publish`, { method: "POST", body: JSON.stringify(pubBody) });
     console.log(`uri-name-route: Publish ${pub.status} status=${pub.body.status ?? "?"} reasons=${JSON.stringify(pub.body.reasons ?? []).slice(0, 120)}`);
     const doc = await json(`${BASE}/${id}`);

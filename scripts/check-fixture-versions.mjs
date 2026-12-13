@@ -20,7 +20,9 @@ else {
   // Хардкод запрещён: разойдётся при смене seed — и прибор начнёт «не находить» собственные фикстуры.
   const TOOL = "check-uri-name-diff";
   const stableDesignId = (seed) => {
-    const h = createHash("sha1").update(`${TOOL}:${seed}`).digest("hex");
+    // seed-версия ДОЛЖНА совпадать с зондом: иначе прибор ищет старые (Deprecated) пары
+    const SEED = process.env.PROBE_SEED || "v2";
+    const h = createHash("sha1").update(`${TOOL}:${seed}:${SEED}`).digest("hex");
     return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
   };
   const FIXTURES = [
