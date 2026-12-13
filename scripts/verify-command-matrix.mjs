@@ -104,11 +104,12 @@ console.log(`\nИТОГ фактический: мигрированных ${mig
 console.log(`     ожидание @AR : Published ${EXPECT_PUBLISHED} / Draft ${EXPECT_DRAFT}`);
 if (drafts.length) console.log(`     Draft среди мигрированных: ${drafts.map((d) => d.name).join(", ")}`);
 // Отдельно: активные документы, чей designId НЕ из identity-map. Это не «мигрированные» и не «манифест» —
-// либо проба, либо неучтённый документ. Печатаем, но вердикт по 12/0 они не меняют (иначе проба ломала бы матрицу).
-if (outsideMap.length) {
-  console.log(`\nВНЕ identity-map (не мигрированные, не манифест): ${outsideMap.length}`);
-  for (const d of outsideMap) console.log(`  • ${String(d.name).slice(0, 40)} ${d.status} v${d.version} ep=${d.endpoints}`);
-}
+// либо проба, либо неучтённый документ. Блок печатается ВСЕГДА (в т.ч. с нулём): @DO 645ac92d просил
+// одинаковую форму у обеих матриц, чтобы сведение таблиц было механическим.
+console.log(`ВНЕ identity-map: ${outsideMap.length}`);
+for (const d of outsideMap) console.log(`  • ${String(d.name).slice(0, 40)} ${d.status} v${d.version} ep=${d.endpoints}`);
+// Сводка в форме @DO: «Published=N Draft=M» + «всего документов в command-apis=K» (K включает Deprecated).
+console.log(`СВОДКА: Published=${published} Draft=${drafts.length} | всего документов в command-apis=${list.total}`);
 const ok = published >= EXPECT_PUBLISHED && drafts.length <= EXPECT_DRAFT;
 console.log(ok ? "command-matrix: ФАКТ СОВПАЛ С ОЖИДАНИЕМ" : "command-matrix: РАСХОЖДЕНИЕ С ОЖИДАНИЕМ (см. таблицу)");
 process.exit(ok ? 0 : 1);
