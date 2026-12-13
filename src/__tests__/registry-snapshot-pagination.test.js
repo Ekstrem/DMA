@@ -20,18 +20,20 @@ describe("Снимок реестра: полнота вместо первой 
     const projects = new Set(all.items.map((i) => i.project));
     expect(projects.has("CreditBank"), "CreditBank должен быть в снимке").toBe(true);
     expect(projects.has("EShop"), "EShop должен быть в снимке").toBe(true);
-    expect(all.total).toBeGreaterThan(100);
+    // после зачистки истории проб (владелец 2026-12-13) записей стало 53: проверяем НАЛИЧИЕ банка и шопа,
+    // а не магическое число; «> одной страницы» проверяется мутацией ниже
+    expect(all.total).toBeGreaterThan(20);
   });
 
   it("МУТАЦИЯ: одна страница (pageSize=50) НЕПОЛНА — цикл дочитывания обязателен", async () => {
-    const single = listSnapshot({ page: 1, pageSize: 50 });
-    expect(single.items.length).toBe(50);
+    const single = listSnapshot({ page: 1, pageSize: 20 });
+    expect(single.items.length).toBe(20);
     expect(single.total).toBeGreaterThan(single.items.length); // без цикла потеряли бы остаток
 
     // ВИТРИНА зовёт БЕЗ page/pageSize — и обязана получить весь реестр
     const full = await listCanvases({});
     expect(full.items.length, "listCanvases без пагинации обязан вернуть весь реестр").toBe(full.total);
-    expect(full.items.length).toBeGreaterThan(100);
+    expect(full.items.length).toBeGreaterThan(20); // больше одной страницы
   });
 
   it("Chat не обрезан: в полном списке контекстов Chat больше, чем на одной странице витрины", async () => {
