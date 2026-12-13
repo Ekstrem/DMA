@@ -303,6 +303,12 @@ def main():
         if service == "Command":
             command_axis = doc.get("modelEdition", MISSING)
 
+    print(
+        "источники значений: без префикса — верхний уровень detail; pub: — внутри publication "
+        "(Command); «~» — ключа нет (НЕ НАБЛЮДАЕМ); \"\" — ключ есть, значение пусто; "
+        "sourceFields: «есть» = непустой, \"\" = пустой"
+    )
+
     # контроль в обе стороны (@AR bc634752): после выкатки обе оси обязаны быть в обоих сервисах
     if phase == "after":
         for name in ("modelEdition", "revision"):
