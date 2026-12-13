@@ -18,7 +18,10 @@ const TOOL = "check-uri-name-route";
 const API_VERSION = "1.0.0";
 const SLUG = process.env.PROBE_SLUG || "probe-route";
 const DESIGN_ID = (() => {
-  const h = createHash("sha1").update(`${TOOL}:v2`).digest("hex"); // v2: v1-документ создан без uriName (мой дефект) и уведён в Deprecated
+  // SEED: пары (designId, apiVersion) одноразовые — уведённый в Deprecated документ занимает пару НАВСЕГДА
+  // (сервис отвечает 409), поэтому при смене seed создаётся новый документ ОДИН раз.
+  const SEED = process.env.PROBE_SEED || "v3";
+  const h = createHash("sha1").update(`${TOOL}:${SEED}`).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 })();
 const MARK = { "probe.tool": TOOL, "probe.reuse": true };
@@ -64,7 +67,8 @@ async function main() {
       id = existing.commandApiId ?? existing.id;
       version = existing.version;
       if (String(existing.status) === "Published") {
-        const rev = await json(`${BASE}/${id}/revise`, { method: "POST", body: JSON.stringify({ expectedVersion: version }) });
+        const revBody = existing.revision != null ? { expectedRevision: Number(existing.revision) } : { expectedVersion: version };
+        const rev = await json(`${BASE}/${id}/revise`, { method: "POST", body: JSON.stringify(revBody) });
         if (!rev.ok) throw new Error(`Revise → ${rev.status}: ${JSON.stringify(rev.body).slice(0, 140)}`);
         version = rev.body.version ?? version;
       }
@@ -85,13 +89,18 @@ async function main() {
         uriName: SLUG, // ОБЯЗАТЕЛЬНО в Start: иначе uriName=null и валидатор ждёт путь от contextName
       };
       const started = await json(BASE, { method: "POST", body: JSON.stringify({ ...content, designId: DESIGN_ID }) });
+      if (!started.ok && started.status === 409) throw new Error(`пара designId+apiVersion занята (вероятно Deprecated-документ): ${JSON.stringify(started.body?.reasons ?? started.body).slice(0, 180)}. Нужен новый PROBE_SEED (сейчас "${SEED}")`);
       if (!started.ok) throw new Error(`Start → ${started.status}: ${JSON.stringify(started.body).slice(0, 160)}`);
       id = started.body.commandApiId ?? started.body.id ?? started.body.aggregateId;
       version = started.body.version;
       console.log(`uri-name-route: создан id=${String(id).slice(0, 8)} v${version}`);
     }
 
-    const pub = await json(`${BASE}/${id}/publish`, { method: "POST", body: JSON.stringify({ expectedVersion: version }) });
+    // ADR-005: ось конкурентности — revision. Читаем состояние ДО публикации (doc определялся ниже — это была
+    // ошибка «Cannot access 'doc' before initialization»); для старого стенда (нет revision) — expectedVersion.
+    const pre = await json(`${BASE}/${id}`);
+    const pubBody = pre.body?.revision != null ? { expectedRevision: Number(pre.body.revision) } : { expectedVersion: version };
+    const pub = await json(`${BASE}/${id}/publish`, { method: "POST", body: JSON.stringify(pubBody) });
     console.log(`uri-name-route: Publish ${pub.status} status=${pub.body.status ?? "?"} reasons=${JSON.stringify(pub.body.reasons ?? []).slice(0, 120)}`);
     const doc = await json(`${BASE}/${id}`);
     console.log(`uri-name-route: readback uriName=${JSON.stringify(doc.body.uriName ?? null)} | endpoints=${(doc.body.endpoints ?? []).map((e) => e.uri).join(",")}`);
