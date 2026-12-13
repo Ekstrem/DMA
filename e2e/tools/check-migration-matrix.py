@@ -17,9 +17,14 @@
 Коды возврата: 0 — полное совпадение; 1 — расхождение; 2 — не смог посмотреть
 (by-design пусто/404 у всех контекстов ИЛИ ключа/файла нет).
 
-ВАЖНО (решение владельца 2026-12-13): Version — ИНВАРИАНТ, аннотации применяются при
-неизменной версии. Поэтому прибор НЕ сравнивает version как признак применения:
-колонка ver в таблице — справочная, критерии строятся только на полях
+ВАЖНО (ADR-005 @AR 6164381, заменяет ADR-004; владелец 2026-12-13):
+version документа — СТРОКА MAJOR.MINOR (breaking — MAJOR, добавление/уточнение —
+MINOR), аннотации и verification версию НЕ меняют (у них свои оси: sourceFieldsHash,
+verifiedAt); конкурентность — отдельное поле revision (long, +1 на каждое сохранение
+канона, аннотации его не двигают), expectedRevision → 409. Легаси-чтение: числовой
+v1 читается как 1.0, revision = прежний числовой version.
+Поэтому прибор НЕ использует version как признак применения аннотации:
+колонки version/revision/sfHash — справочные, критерии строятся на полях
 (status, uriName, noEndpointsReason, endpoints, sourceFields.project, list.project).
 
 НЕ проверяет: запись/сохранение (это прибор @FE check:source-fields-diff и
@@ -117,18 +122,21 @@ def main():
     shells_ok = 0
     draft_seen = set()
 
-    header = f"{'контекст':22} {'status':10} {'ver':>4} {'sfVer':>5} {'uriName':16} {'endpoints':>9} noEndpointsReason"
+    header = (
+        f"{'контекст':22} {'status':10} {'version':>8} {'revision':>8} {'sfHash':10} "
+        f"{'uriName':16} {'endpoints':>9} noEndpointsReason"
+    )
     print(header)
     print("-" * len(header))
     for item in dtf_ctx:
         ctx = short_context(item["sourceRef"])
         if ctx in SKIPPED_CONTEXTS:
-            print(f"{ctx:22} {'SKIP':10} {'':>4} {'':>5} {'':16} {0:>9} (нет 03-command-канваса)")
+            print(f"{ctx:22} {'SKIP':10} {'':>8} {'':>8} {'':10} {'':16} {0:>9} (нет 03-command-канваса)")
             continue
         rows, err = get_json(f"/command-apis/by-design/{item['designId']}", key)
         if err is not None or rows is None:
             unreachable += 1
-            print(f"{ctx:22} {'ERR':10} {'':>4} {'':>5} {'':16} {0:>9} {err}")
+            print(f"{ctx:22} {'ERR':10} {'':>8} {'':>8} {'':10} {'':16} {0:>9} {err}")
             continue
         if not isinstance(rows, list):
             problems.append(f"{ctx}: by-design вернул не массив ({type(rows).__name__})")
@@ -136,13 +144,19 @@ def main():
         doc = pick_active(rows)
         if doc is None:
             unreachable += 1
-            print(f"{ctx:22} {'нет':10} {'':>4} {'':>5} {'':16} {0:>9} (0..N без активной версии)")
+            print(f"{ctx:22} {'нет':10} {'':>8} {'':>8} {'':10} {'':16} {0:>9} (0..N без активной версии)")
             continue
         status = str(doc.get("status", "?"))
         version = doc.get("version")
-        # ADR-004 (da2ceab): аннотации двигают ТОЛЬКО ось sourceFieldsVersion,
-        # version/contentHash не меняются. Поле читаем, если сервис его отдаёт.
-        sf_version = doc.get("sourceFieldsVersion")
+        # ADR-005: version — строка MAJOR.MINOR; легаси-число читается как N.0,
+        # revision = прежний числовой version. Аннотации не двигают ни то, ни другое.
+        revision = doc.get("revision")
+        version_shown = str(version) if version is not None else "-"
+        if isinstance(version, int):
+            version_shown = f"{version}.0 (legacy)"
+            if revision is None:
+                revision = version
+        sf_hash = doc.get("sourceFieldsHash") or ""
         uri_name = doc.get("uriName") or ""
         endpoints = doc.get("endpoints") or []
         reason = doc.get("noEndpointsReason") or ""
@@ -165,8 +179,8 @@ def main():
             if phase == "after" and ctx not in DRAFT_CONTEXTS:
                 problems.append(f"{ctx}: Draft, хотя манифест ждёт Published")
         print(
-            f"{ctx:22} {status:10} {str(version):>4} {str(sf_version if sf_version is not None else '-'):>5}"
-            f" {uri_name:16} {len(endpoints):>9} {reason[:40]}"
+            f"{ctx:22} {status:10} {version_shown:>8} {str(revision if revision is not None else '-'):>8}"
+            f" {str(sf_hash)[:8] or '-':10} {uri_name:16} {len(endpoints):>9} {reason[:40]}"
         )
 
     print()
