@@ -17,6 +17,8 @@
     "check:ui-smoke": "node scripts/check-ui-smoke.mjs",
     "verify:command-matrix": "node scripts/verify-command-matrix.mjs",
     "audit:probes": "node scripts/audit-probes.mjs",
+    "check:fixture-versions": "node scripts/check-fixture-versions.mjs",
+    "prove:fixture-versions": "node scripts/prove-fixture-versions.mjs",
     "preflight": "node scripts/preflight.mjs",
     "prove:acceptance-green": "node scripts/prove-acceptance-green.mjs",
     "release:noop-save-gate": "node scripts/release-noop-save-gate.mjs",
