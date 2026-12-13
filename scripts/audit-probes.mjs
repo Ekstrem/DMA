@@ -11,7 +11,8 @@
 // Ключ/адрес — BCC_API_KEY_FILE / LIVE_HOST. В npm test/CI не включать: нужен ключ и сеть.
 import fs from "node:fs";
 
-const KEY_FILE = (process.env.BCC_API_KEY_FILE || "C:/Users/About/Documents/DTF/secrets/bcc-preview-apikey.txt").trim();
+const KEY_FILE = (process.env.BCC_API_KEY_FILE || process.env.BCC_API_KEY || "").trim();
+if (!KEY_FILE) { console.error("НЕ ПРОВЕРЕНО: BCC_API_KEY_FILE/BCC_API_KEY не задан — ключ берётся только из окружения"); process.exit(2); }
 if (!fs.existsSync(KEY_FILE)) { console.error("audit-probes: нет файла ключа"); process.exit(2); }
 const KEY = fs.readFileSync(KEY_FILE, "utf8").trim();
 import { resolveHost, failTarget } from "./lib/target.mjs";
