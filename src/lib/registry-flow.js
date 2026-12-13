@@ -234,13 +234,14 @@ export function groupByProject(items = []) {
       const sdKeys = [...sd.keys()].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, "ru")));
       subgroups = sdKeys.map((k) => {
         const subItems = sd.get(k);
-        return { key: k || null, title: k || NO_SUBDOMAIN_LABEL, items: subItems, count: subItems.length, active: activeCountOf(subItems) };
+        return { key: k || null, title: k || NO_SUBDOMAIN_LABEL, items: subItems, count: subItems.length, active: activeCountOf(subItems), fixtures: fixtureCountOf(subItems) };
       });
     }
     // СЧЁТЧИКИ ГРУППЫ (2026-12-13, @LM 4d7483ec): «Chat 21» при 5 реальных активных контекстах читается как
     // 21 контекст — это класс «total ≠ контексты» на витрине. Показываем и всего, и активных (не Deprecated):
     // каждый revise/deprecate/прогон прибора создаёт версию, поэтому total растёт, а активных не прибавляется.
-    return { key: pk, title, count: list.length, active: activeCountOf(list), items: list, subgroups };
+    // Отдельно считаем объявленные reuse-фикстуры приборов (@AR ced25c7d) — иначе «active» путает продукты и фикстуры.
+    return { key: pk, title, count: list.length, active: activeCountOf(list), fixtures: fixtureCountOf(list), items: list, subgroups };
   });
 }
 
@@ -250,14 +251,27 @@ function activeCountOf(list) {
 }
 
 /**
- * Подпись счётчика для витрины (@AR 61c465d3, FE-024): «N (активных M)», а для ПОЛНОСТЬЮ активной группы —
- * просто «N», без скобок (не шуметь там, где расхождения нет). M и N считаются из ОДНОГО списка —
- * двумя запросами они бы снова разошлись.
+ * Объявленные reuse-фикстуры приборов (FE-025): активный документ с меткой sourceFields["probe.reuse"]=true.
+ * Это НЕ мусор и НЕ продукт — отдельная категория, поэтому в подписи она показывается отдельно
+ * (@AR c7108692 / @LM ced25c7d: «одно слово active без разложения порождает противоречие через день»).
  */
-export function formatGroupCount(count, active) {
+function fixtureCountOf(list) {
+  return (list ?? []).filter(
+    (it) => String(it?.status ?? "") !== "Deprecated" && it?._sourceFields?.["probe.reuse"] === true,
+  ).length;
+}
+
+/**
+ * Подпись счётчика для витрины (@AR 61c465d3 + ced25c7d): «N (активных M)», для ПОЛНОСТЬЮ активной
+ * группы — просто «N»; если среди активных есть объявленные фикстуры — «N (активных M, из них фикстур K)».
+ * Все числа считаются из ОДНОГО списка — двумя запросами они бы снова разошлись.
+ */
+export function formatGroupCount(count, active, fixtures = 0) {
   const total = Number(count ?? 0);
   const act = Number(active ?? total);
-  return act < total ? `${total} (активных ${act})` : `${total}`;
+  const fix = Number(fixtures ?? 0);
+  if (act >= total && fix === 0) return `${total}`;
+  return fix > 0 ? `${total} (активных ${act}, из них фикстур ${fix})` : `${total} (активных ${act})`;
 }
 
 /* ── Совместимость: старые имена FE-012 (classification) — только для метки на карточке ── */

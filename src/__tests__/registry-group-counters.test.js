@@ -74,3 +74,22 @@ describe("Подпись счётчика (критерий @AR: не шумет
     expect(g.items.length).toBe(g.count); // N из того же массива, что и M
   });
 });
+
+describe("Формат «из них фикстур K» (@AR ced25c7d): active = продукты + объявленные фикстуры", () => {
+  it("есть фикстуры → «N (активных M, из них фикстур K)»", () => {
+    expect(formatGroupCount(162, 18, 4)).toBe("162 (активных 18, из них фикстур 4)");
+    expect(formatGroupCount(104, 53, 1)).toBe("104 (активных 53, из них фикстур 1)");
+  });
+  it("фикстур нет, но есть Deprecated → прежний формат", () => {
+    expect(formatGroupCount(21, 5, 0)).toBe("21 (активных 5)");
+  });
+  it("полностью активная группа без фикстур → просто «N»", () => {
+    expect(formatGroupCount(14, 14, 0)).toBe("14");
+  });
+  it("группа считает фикстуры из ОДНОГО списка: помеченные probe.reuse=true и активные", () => {
+    const withFixture = [...items, { ...mk("Chat", "Published", 99), _sourceFields: { "probe.reuse": true } }, { ...mk("Chat", "Deprecated", 98), _sourceFields: { "probe.reuse": true } }];
+    const chat = groupByProject(withFixture).find((g) => g.title === "Chat");
+    expect(chat).toMatchObject({ count: 23, active: 6, fixtures: 1 });
+    expect(formatGroupCount(chat.count, chat.active, chat.fixtures)).toBe("23 (активных 6, из них фикстур 1)");
+  });
+});
