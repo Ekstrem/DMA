@@ -94,9 +94,19 @@ export async function probeWriteSupport({ force = false } = {}) {
   if (writeSupportCache !== null && !force) return writeSupportCache;
   const { baseUrl, apiKey } = getSettings();
   try {
+    // ПРОБА ЗАПИСИ — ПОМЕЧЕННАЯ (@LM 0edbdd3b, @AR e684a613): это НЕ действие пользователя.
+    // Зачем: UI должен знать, доступна ли запись на крае, не создавая документов. Пустое тело даёт
+    // валидационный 400 («missing field designId») — это и есть признак «write доступен», документ не создаётся.
+    // Заголовок X-DTF-Probe позволяет отделить пробу от настоящих 4xx пользователя при чтении журнала края:
+    // в контракте (expected-detail-matrix §6) она объявлена как «проба клиента».
     const res = await fetch(baseUrl, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json", "X-Gravitee-Api-Key": apiKey },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+        "X-Gravitee-Api-Key": apiKey,
+        "X-DTF-Probe": "write-support",
+      },
       body: "{}", // неполное тело: 400 на валидации, документ не создаётся
     });
     writeSupportCache = [200, 201, 400, 409, 422].includes(res.status);
