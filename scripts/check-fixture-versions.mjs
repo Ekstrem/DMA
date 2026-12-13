@@ -66,7 +66,8 @@ else {
       rows.push({
         label: f.label,
         id: String(id).slice(0, 8),
-        version: d?.version ?? null,
+        version: d?.modelVersion ?? d?.version ?? null, // modelVersion — документная ось; legacy version как фолбэк
+        versionField: d?.modelVersion !== undefined ? "modelVersion" : "version (legacy)",
         revision: d?.revision ?? null, // может отсутствовать в DTO — это фиксируем, а не выдумываем
         applied: appliedValue !== null && String(appliedValue).trim() !== "",
         contentHash,
@@ -81,7 +82,7 @@ else {
       const rev = r.revision === null || r.revision === undefined ? "revision: НЕ НАБЛЮДАЕМ" : `revision=${r.revision}`;
       const ch = r.contentHash ? `contentHash=${String(r.contentHash).slice(0, 10)}…` : "contentHash: НЕ НАБЛЮДАЕМ";
       const sfh = r.sfHash ? `sourceFieldsHash=${String(r.sfHash).slice(0, 10)}…` : "sourceFieldsHash: НЕ НАБЛЮДАЕМ";
-      console.log(`  ${r.label.padEnd(20)} id=${r.id ?? "—"} version=${r.version ?? "—"} ${rev} | ${ch} | ${sfh} | поле применено: ${r.applied} (${JSON.stringify(r.value)})`);
+      console.log(`  ${r.label.padEnd(20)} id=${r.id ?? "—"} modelVersion=${r.version ?? "—"} [${r.versionField ?? "нет"}] ${rev} | ${ch} | ${sfh} | поле применено: ${r.applied} (${JSON.stringify(r.value)})`);
     }
 
     const missing = rows.filter((r) => r.version === null);

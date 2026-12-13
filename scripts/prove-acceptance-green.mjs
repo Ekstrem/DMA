@@ -22,7 +22,7 @@ function sfHashOf(sourceFields) {
 function startRow(kind, designId, apiVersion, doc) {
   const key = `${designId}|${apiVersion}`;
   if (rows.has(key)) return { conflict: true, row: rows.get(key) };
-  const row = { id: `id-${++seq}`, kind, designId, apiVersion, revision: 1, doc: { ...doc, status: "Draft", version: 1, designId, apiVersion, revision: 1, sourceFieldsHash: sfHashOf(doc.sourceFields) } };
+  const row = { id: `id-${++seq}`, kind, designId, apiVersion, revision: 1, doc: { ...doc, status: "Draft", version: 1, modelVersion: "1.0", designId, apiVersion, revision: 1, sourceFieldsHash: sfHashOf(doc.sourceFields) } };
   rows.set(key, row);
   return { row };
 }
@@ -64,7 +64,7 @@ const server = http.createServer((req, res) => {
           // ADR-005: аннотации применяются, version НЕ меняется (version = MAJOR.MINOR канона, revision — ось канона)
           const keepStatus = row.doc.status;
           // ADR-005: аннотации применяются, version и revision не меняются, меняется ТОЛЬКО sourceFieldsHash
-          row.doc = { ...j, status: keepStatus, version: row.doc.version, revision: row.revision, designId: row.designId, apiVersion: row.apiVersion, sourceFieldsHash: sfHashOf(j.sourceFields) };
+          row.doc = { ...j, status: keepStatus, version: row.doc.version, modelVersion: row.doc.modelVersion ?? "1.0", revision: row.revision, designId: row.designId, apiVersion: row.apiVersion, sourceFieldsHash: sfHashOf(j.sourceFields) };
           return json(200, { version: row.doc.version });
         }
         if (m[2] === "publish") { row.doc.status = "Published"; row.doc.version += 1; return json(200, { status: "Published", version: row.doc.version, reasons: [] }); }
@@ -94,7 +94,7 @@ const server = http.createServer((req, res) => {
         if (m[2] === "deprecate") { row.doc.status = "Deprecated"; row.doc.version += 1; return json(200, { version: row.doc.version }); }
         if (m[2] === "draft") {
           const keepStatus = row.doc.status;
-          row.doc = { ...j, status: keepStatus, version: row.doc.version, revision: row.revision, designId: row.designId, sourceFieldsHash: sfHashOf(j.sourceFields) };
+          row.doc = { ...j, status: keepStatus, version: row.doc.version, modelVersion: row.doc.modelVersion ?? "1.0", revision: row.revision, designId: row.designId, sourceFieldsHash: sfHashOf(j.sourceFields) };
           return json(200, { version: row.doc.version });
         }
       }

@@ -24,15 +24,15 @@ const server = http.createServer((req, res) => {
   if (u.includes("/by-design/")) {
     const designId = decodeURIComponent(u.split("/by-design/")[1]);
     const d = docs.find((x) => x.id.startsWith(designId.slice(0, 8))) ?? docs[0];
-    return json([{ commandApiId: d.id, status: "Draft", version: d.v }]);
+    return json([{ commandApiId: d.id, status: "Draft", version: d.v, modelVersion: "1.0" }]);
   }
   const detail = u.match(/^\/api\/v1\/command-apis\/([^/?]+)$/);
   if (detail) {
     const d = docs.find((x) => x.id === detail[1]) ?? docs[0];
-    return json({ commandApiId: d.id, status: "Draft", version: d.v, ...APPLIED });
+    return json({ commandApiId: d.id, status: "Draft", version: d.v, modelVersion: "1.0", ...APPLIED });
   }
   if (u.startsWith("/api/v1/command-apis")) {
-    const items = docs.map((d) => ({ commandApiId: d.id, status: "Draft", version: d.v }));
+    const items = docs.map((d) => ({ commandApiId: d.id, status: "Draft", version: d.v, modelVersion: "1.0" }));
     return json({ items, total: items.length, page: 1, pageSize: 100 });
   }
   res.writeHead(404, H); res.end("{}");
