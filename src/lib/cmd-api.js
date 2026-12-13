@@ -119,7 +119,11 @@ export function detailToCmdState(d) {
     _apiId: d.commandApiId,
     _designId: d.designId,
     _apiVersionKey: d.apiVersion,
-    _apiVersion: d.version,
+    // ADR-005: конкурентность — revision, версия документа — modelEdition. `version` остаётся ТОЛЬКО как
+    // признак документа со СТАРОГО стенда (до выкатки): по его наличию клиент выбирает ось запроса.
+    _apiRevision: d.revision ?? null,
+    _modelEdition: d.modelEdition ?? null,
+    _apiVersion: d.version ?? null,
     _apiStatus: d.status,
     contextName: d.contextName ?? "",
     version: d.apiVersion ?? "",
@@ -370,6 +374,9 @@ function fromLiveCmd(r, cmd, designId) {
     ...cmd,
     _apiId: r?.commandApiId ?? cmd._apiId,
     _designId: r?.designId ?? designId ?? cmd._designId,
+    // ADR-005: держим обе оси раздельно — revision для конкурентности, modelEdition для отображения.
+    _apiRevision: r?.revision ?? cmd._apiRevision ?? null,
+    _modelEdition: r?.modelEdition ?? cmd._modelEdition ?? null,
     _apiVersion: r?.version ?? cmd._apiVersion,
     _apiStatus: r?.status ?? cmd._apiStatus,
     _apiResult: response.result,
@@ -384,7 +391,10 @@ async function liveCmdCommand(kind, cmd, { designId, reason }) {
   // canonical-шаблон предзаполняется: без него Publish отклоняется валидацией литералов
   const responseDto = cmd.responseDtoCanonical ?? CANONICAL_RESPONSE_DTO;
   const id = cmd._apiId;
-  const expectedVersion = cmd._apiVersion;
+  // ADR-005: ось конкурентности — expectedRevision. Старый стенд (до выкатки) её не знает и отвергает
+  // незнакомое поле, поэтому для документа БЕЗ revision отправляем прежний expectedVersion.
+  // Это переходный выбор по ФАКТУ ответа, а не «алиас»: после выкатки ветка expectedVersion не используется.
+  const concurrent = cmd._apiRevision != null ? { expectedRevision: cmd._apiRevision } : { expectedVersion: cmd._apiVersion };
   if (kind === "start") {
     if (!designId) throw new CommandError(0, "Нет designId — выберите контекст во вкладке 0");
     const r = await liveJson("POST", "", { designId, ...doc, ...extra, responseDto });
@@ -392,10 +402,10 @@ async function liveCmdCommand(kind, cmd, { designId, reason }) {
   }
   if (!id) throw new CommandError(0, "Документ ещё не создан: сначала Start");
   if (kind === "save") {
-    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion, ...doc, ...extra, responseDto });
+    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { ...concurrent, ...doc, ...extra, responseDto });
     return fromLiveCmd(r, cmd);
   }
-  const body = kind === "deprecate" ? { expectedVersion, reason } : { expectedVersion };
+  const body = kind === "deprecate" ? { ...concurrent, reason } : { ...concurrent };
   const r = await liveJson("POST", `/${encodeURIComponent(id)}/${kind}`, body);
   return fromLiveCmd(r, cmd);
 }

@@ -89,11 +89,12 @@ describe.skipIf(available.length === 0)("OpenAPI guard: клиент ↔ сер�
       }
     });
 
-    it(`${k}: expectedVersion обязателен в SaveDraft/VersionRequest/DeprecateRequest`, () => {
+    it(`${k}: expectedRevision обязателен в SaveDraft (ADR-005: конкурентность на revision, не на version)`, () => {
       const draft = o.paths[Object.keys(o.paths).find((p) => norm(p) === `${prefix}/{}/draft`)].post;
       const sch = draft.requestBody?.content?.["application/json"]?.schema;
       const req = sch?.["$ref"] ? o.components.schemas[sch["$ref"].split("/").pop()]?.required : sch?.required;
-      expect(req, "SaveDraft required").toContain("expectedVersion");
+      expect(req, "SaveDraft required").toContain("expectedRevision");
+      expect(req, "старого expectedVersion быть не должно (ADR-005)").not.toContain("expectedVersion");
     });
 
     it(`${k}: Deprecate требует reason (сохраняется в состоянии/событии)`, () => {
@@ -103,12 +104,15 @@ describe.skipIf(available.length === 0)("OpenAPI guard: клиент ↔ сер�
       expect(req).toContain("reason");
     });
 
-    it(`${k}: клиент отправляет всё, что SaveDraft объявляет required (кроме expectedVersion и вердикт-зависимых полей)`, () => {
+    it(`${k}: клиент отправляет всё, что SaveDraft объявляет required (кроме осей конкурентности и вердикт-зависимых полей)`, () => {
       const draft = o.paths[Object.keys(o.paths).find((p) => norm(p) === `${prefix}/{}/draft`)].post;
       const sch = draft.requestBody?.content?.["application/json"]?.schema;
       const name = sch?.["$ref"] ? sch["$ref"].split("/").pop() : null;
       const s = name ? o.components.schemas[name] : sch;
-      const required = (s?.required || []).filter((r) => r !== "expectedVersion");
+      // Оси конкурентности (expectedRevision / expectedSourceFieldsHash) клиент подставляет из ответа,
+      // а не хранит в форме — поэтому из сверки required они исключаются (ADR-005).
+      const CONCURRENCY = ["expectedRevision", "expectedSourceFieldsHash"];
+      const required = (s?.required || []).filter((r) => !CONCURRENCY.includes(r));
       // Поля, которые клиент НЕ заполняет до подтверждения (вердикты @AR): фиксируем явно, чтобы drift был виден
       const verdictGated = k === "cmd" ? ["responseDto"] : [];
       for (const r of required) {
@@ -146,7 +150,7 @@ describe.skipIf(!load("cmd"))("Command: вердикт ecebf749 — Draft с sou
   });
 });
 
-describe.skipIf(available.length === 0)("Канон версии @AR 6291201f (7e8dde2): apiVersion — идентичность, version — только integer в ответе", () => {
+describe.skipIf(available.length === 0)("ADR-005: apiVersion — идентичность контракта, modelEdition — версия документа, revision — ось конкурентности", () => {
   for (const k of ["cmd", "query"]) {
     const requestSchemas = (o) =>
       ["", "/{}/draft"].map((suffix) => {
@@ -157,23 +161,33 @@ describe.skipIf(available.length === 0)("Канон версии @AR 6291201f (7
         return [name, name ? o.components.schemas[name] : sch];
       });
 
-    it(`${k}: Start и SaveDraft принимают apiVersion (SemVer) required; поля version в запросах нет`, () => {
+    it(`${k}: Start и SaveDraft принимают apiVersion (SemVer) required; в запросах нет ни version, ни modelEdition`, () => {
       const o = load(k);
       for (const [name, s] of requestSchemas(o)) {
         expect(s.properties, `${name}.apiVersion`).toHaveProperty("apiVersion");
         expect(s.required || [], `${name}: apiVersion required`).toContain("apiVersion");
-        expect(s.properties, `${name}: поля version не должно быть в запросе (integer — только в ответе)`).not.toHaveProperty("version");
+        expect(s.properties, `${name}: версия документа не задаётся клиентом в запросе`).not.toHaveProperty("version");
+        expect(s.properties, `${name}: modelEdition тоже не приходит в запросе`).not.toHaveProperty("modelEdition");
       }
     });
 
-    it(`${k}: Response содержит apiVersion (SemVer) и version (integer) — оба, с разными смыслами`, () => {
+    it(`${k}: Detail-ответ содержит modelEdition (MAJOR.MINOR) и revision (integer), поля version нет`, () => {
       const o = load(k);
-      const start = o.paths[Object.keys(o.paths).find((x) => norm(x) === SERVICES[k].prefix)].post;
-      const sch = start.responses["200"].content["application/json"].schema;
-      const s = o.components.schemas[sch["$ref"].split("/").pop()];
-      expect(s.required || []).toEqual(expect.arrayContaining(["apiVersion", "version"]));
-      expect(s.properties.version.type, "version в ответе — integer (concurrency)").toBe("integer");
-      expect(JSON.stringify(s.properties.apiVersion), "apiVersion — SemVer (строка или $ref на SemVer-компонент)").toMatch(/semver|pattern|"string"/i);
+      // detail-схема — та, что объявляет modelEdition; берём её по имени из ответа GET /{id}
+      const detail = Object.entries(o.components.schemas).find(([, s]) => s.properties && "modelEdition" in s.properties);
+      expect(detail, `${k}: в схемах нет ответа с modelEdition (ADR-005 не реализован)`).toBeTruthy();
+      const s = detail[1];
+      // apiVersion required у всех; modelEdition/revision объявлены в схеме — их обязательность
+      // различается между сервисами (Command — required, Query — только properties): это вопрос к @AR,
+      // в guard фиксируем ФАКТ объявления и типы, а не навязываем клиенту чужую норму.
+      expect(s.required || []).toContain("apiVersion");
+      expect(s.properties, "modelEdition объявлен в ответе").toHaveProperty("modelEdition");
+      expect(s.properties, "revision объявлен в ответе").toHaveProperty("revision");
+      expect(s.properties.modelEdition.type, "modelEdition — строка MAJOR.MINOR").toBe("string");
+      expect(JSON.stringify(s.properties.modelEdition), "шаблон ^\\d+\\.\\d+$").toMatch(/\^\\\\d\+\\\\\.\\\\d\+/);
+      expect(s.properties.revision.type, "revision — integer (ось конкурентности)").toBe("integer");
+      expect(s.properties, "поля version в ответе быть не должно (переименовано в modelEdition)").not.toHaveProperty("version");
+      expect(JSON.stringify(s.properties.apiVersion), "apiVersion — SemVer (строка или $ref)").toMatch(/semver|pattern|"string"/i);
     });
   }
 });

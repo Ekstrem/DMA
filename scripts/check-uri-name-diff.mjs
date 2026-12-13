@@ -23,11 +23,14 @@ const BASE = `${HOST}/api/v1/command-apis`;
 const H = { Accept: "application/json", "X-Gravitee-Api-Key": fs.existsSync(KEY_FILE) ? fs.readFileSync(KEY_FILE, "utf8").trim() : "", "Content-Type": "application/json" };
 const TOOL = "check-uri-name-diff";
 const API_VERSION = "1.0.0"; // фиксирован: пара (designId, apiVersion) — единица строки реестра
+// SEED-версия фикстур: если пара (designId, apiVersion) занята DEPRECATED-документом, переиспользовать её
+// нельзя (сервис отвечает 409 навсегда) — тогда поднимаем seed, создавая новые строки ОДИН раз.
+const SEED = process.env.PROBE_SEED || "v2";
 const host = (() => { try { return new URL(BASE).host; } catch { return "(?)"; } })();
 
 /** Детерминированный uuid от имени сценария: один и тот же между прогонами (reuse). */
 function stableDesignId(seed) {
-  const h = createHash("sha1").update(`${TOOL}:${seed}`).digest("hex");
+  const h = createHash("sha1").update(`${TOOL}:${seed}:${SEED}`).digest("hex");
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
@@ -46,6 +49,10 @@ async function ensureDoc(designId, content) {
   const active = list.filter((d) => String(d?.status) !== "Deprecated");
   if (active.length === 0) {
     const started = await json(BASE, { method: "POST", body: JSON.stringify({ ...content, designId, apiVersion: API_VERSION }) });
+    if (!started.ok && started.status === 409) {
+      const reasons = JSON.stringify(started.body?.reasons ?? started.body).slice(0, 200);
+      throw new Error(`пара designId+apiVersion занята и переиспользовать её нельзя (вероятно Deprecated-документ): ${reasons}. Нужен новый PROBE_SEED (сейчас "${SEED}")`);
+    }
     if (!started.ok) throw new Error(`Start → ${started.status}: ${JSON.stringify(started.body).slice(0, 160)}`);
     const id = started.body.commandApiId ?? started.body.id ?? started.body.aggregateId;
     return { id, version: started.body.version, created: true };
@@ -67,18 +74,20 @@ async function scenario(label, field, from, to, extra = {}) {
   const content = { contextName: "probe: uriName diff", apiVersion: API_VERSION, endpoints: [], busEvents: [], requestDtos: [], responseDto: { aggregateId: "Guid", version: "long", result: "Success", reasons: "string[]", isSuccess: true }, sourceFields: { ...MARK }, ...extra };
   const { id, version, created } = await ensureDoc(designId, content);
   const doc0 = await json(`${BASE}/${id}`);
+  // ADR-005: expectedRevision, если стенд его отдаёт; иначе прежний expectedVersion (документ старого стенда)
+  const conc = (d) => (d?.revision !== undefined && d?.revision !== null ? { expectedRevision: Number(d.revision) } : { expectedVersion: version });
   const rev0 = doc0.body?.revision ?? null; // легаси: поля нет — тогда «не наблюдаем»
   const withMark = (v) => (field === "sourceFields" ? { ...(v ?? {}), ...MARK } : { ...MARK });
   const same = (got, want) => (typeof want === "string" ? got === want : Boolean(got) && Object.entries(want).every(([k, v]) => JSON.stringify(got?.[k] ?? null) === JSON.stringify(v)));
 
   // 1) база: применение from. Без неё сравнение «стало to» бессмысленно (могло остаться с прошлого прогона)
-  const s1 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...content, expectedVersion: version, [field]: from, sourceFields: withMark(from) }) });
+  const s1 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...content, ...conc(doc0.body), [field]: from, sourceFields: withMark(from) }) });
   if (!s1.ok) throw new Error(`${label}: Save(база) → ${s1.status}: ${JSON.stringify(s1.body).slice(0, 160)}`);
   const g1 = await json(`${BASE}/${id}`);
   const baselineOk = same(g1.body?.[field], from);
 
   // 2) цель: применение to
-  const s2 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...content, expectedVersion: s1.body.version ?? version, [field]: to, sourceFields: withMark(to) }) });
+  const s2 = await json(`${BASE}/${id}/draft`, { method: "POST", body: JSON.stringify({ ...content, ...conc(g1.body), [field]: to, sourceFields: withMark(to) }) });
   const g2 = await json(`${BASE}/${id}`);
   const applied = same(g2.body?.[field], to);
   // КРИТЕРИЙ ADR-005: аннотации не меняют ни version (MAJOR.MINOR у документа), ни revision (ось канона).
