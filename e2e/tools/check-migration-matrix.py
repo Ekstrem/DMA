@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""TE-003: read-only прибор сверки матрицы миграции (4-й независимый слой).
+
+Только GET, ключ только из файла (env BCC_API_KEY_FILE), в вывод не печатается.
+Слои сверки (ожидания @AR a9c86b22):
+  Command: по 14 DTF-контекстам из identity-map GET /command-apis/by-design/{designId}
+           (массив 0..N; Deprecated отбрасываем; берём максимальную version).
+           Ожидание (--phase after): 12 Published; у 8 с реальными URI
+           uriName ∈ {apple-health, catalog, daily-metrics, garmin, journal,
+           portability, privacy, somatic-series} и endpoints>0; у 4 оболочек
+           (Messages, Analytics, Client, Partners) noEndpointsReason непуст;
+           Agents и Access-Control — Draft (манифест, не расхождение).
+           `--phase before` — ожидание 0 Published (срез ДО миграции).
+  BCC: GET /bounded-contexts/{designId} — чтение sourceFields.project у 16
+       мигрированных; ожидание 16/16 непустых.
+
+Коды возврата: 0 — полное совпадение; 1 — расхождение; 2 — не смог посмотреть
+(by-design пусто/404 у всех контекстов ИЛИ ключа/файла нет).
+
+НЕ проверяет: запись/сохранение (это прибор @FE check:source-fields-diff и
+named tests @MRD) — прибор принципиально не пишет в стенд.
+"""
+import json
+import os
+import ssl
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+API_BASE = os.environ.get("E2E_API_BASE_URL", "https://xdiary-vps1.taile0b6ee.ts.net/api/v1").rstrip("/")
+KEY_FILE = os.environ.get("BCC_API_KEY_FILE", "C:/Users/About/Documents/DTF/secrets/bcc-preview-apikey.txt")
+IDENTITY_MAP = os.environ.get(
+    "E2E_IDENTITY_MAP",
+    "C:/Users/About/Documents/DTF/Loop-te/docs/arch/design/migration/identity-map.json",
+)
+
+REAL_URI_CONTEXTS = {
+    "apple-health", "catalog", "daily-metrics", "garmin", "journal",
+    "portability", "privacy", "somatic-series",
+}
+SHELL_CONTEXTS = {"Messages", "Analytics", "Client", "Partners"}
+DRAFT_CONTEXTS = {"Agents", "Access-Control"}
+SKIPPED_CONTEXTS = {"Board", "Communication"}
+DTF_PREFIXES = ("Chat/", "XDiary/")
+
+
+def load_key():
+    try:
+        with open(KEY_FILE, "r", encoding="utf-8") as fh:
+            key = fh.read().strip()
+    except OSError as exc:
+        print(f"[exit 2] не смог прочитать файл ключа: {exc}")
+        sys.exit(2)
+    if not key:
+        print("[exit 2] файл ключа пуст")
+        sys.exit(2)
+    return key
+
+
+def get_json(path, key):
+    url = f"{API_BASE}{path}"
+    req = urllib.request.Request(
+        url, headers={"Accept": "application/json", "X-Gravitee-Api-Key": key}
+    )
+    ctx = ssl.create_default_context()
+    try:
+        with urllib.request.urlopen(req, timeout=30, context=ctx) as resp:
+            return json.loads(resp.read().decode("utf-8")), None
+    except urllib.error.HTTPError as exc:
+        return None, f"HTTP {exc.code}"
+    except Exception as exc:  # noqa: BLE001 - любая сетевая ошибка = «не смог посмотреть»
+        return None, str(exc)
+
+
+def short_context(source_ref):
+    return source_ref.split("/03-ddd/")[-1].replace("BC-", "")
+
+
+def pick_active(rows):
+    active = [r for r in rows if str(r.get("status", "")).lower() != "deprecated"]
+    if not active:
+        return None
+    return max(active, key=lambda r: int(r.get("version") or 0))
+
+
+def main():
+    phase = "after"
+    for arg in sys.argv[1:]:
+        if arg.startswith("--phase="):
+            phase = arg.split("=", 1)[1]
+    expect_published = 0 if phase == "before" else 12
+
+    key = load_key()
+    try:
+        with open(IDENTITY_MAP, "r", encoding="utf-8") as fh:
+            identities = json.load(fh)["identities"]
+    except (OSError, KeyError, json.JSONDecodeError) as exc:
+        print(f"[exit 2] не смог прочитать identity-map: {exc}")
+        sys.exit(2)
+
+    dtf = [i for i in identities if str(i.get("sourceRef", "")).startswith(DTF_PREFIXES)]
+    dtf_ctx = [i for i in dtf if "/03-ddd/" in i["sourceRef"]]
+    print(f"identity-map: {len(dtf)} DTF-записей, из них 03-ddd: {len(dtf_ctx)}")
+    print(f"фаза: {phase} (ожидание Published = {expect_published})")
+    print()
+
+    problems = []
+    unreachable = 0
+    published = 0
+    uri_ok = 0
+    shells_ok = 0
+    draft_seen = set()
+
+    header = f"{'контекст':22} {'status':10} {'ver':>4} {'uriName':16} {'endpoints':>9} noEndpointsReason"
+    print(header)
+    print("-" * len(header))
+    for item in dtf_ctx:
+        ctx = short_context(item["sourceRef"])
+        if ctx in SKIPPED_CONTEXTS:
+            print(f"{ctx:22} {'SKIP':10} {'':>4} {'':16} {0:>9} (нет 03-command-канваса)")
+            continue
+        rows, err = get_json(f"/command-apis/by-design/{item['designId']}", key)
+        if err is not None or rows is None:
+            unreachable += 1
+            print(f"{ctx:22} {'ERR':10} {'':>4} {'':16} {0:>9} {err}")
+            continue
+        if not isinstance(rows, list):
+            problems.append(f"{ctx}: by-design вернул не массив ({type(rows).__name__})")
+            continue
+        doc = pick_active(rows)
+        if doc is None:
+            unreachable += 1
+            print(f"{ctx:22} {'нет':10} {'':>4} {'':16} {0:>9} (0..N без активной версии)")
+            continue
+        status = str(doc.get("status", "?"))
+        version = doc.get("version")
+        uri_name = doc.get("uriName") or ""
+        endpoints = doc.get("endpoints") or []
+        reason = doc.get("noEndpointsReason") or ""
+        if status.lower() == "published":
+            published += 1
+            if uri_name:
+                if uri_name in REAL_URI_CONTEXTS and len(endpoints) > 0:
+                    uri_ok += 1
+                else:
+                    problems.append(f"{ctx}: uriName={uri_name!r}, endpoints={len(endpoints)} — не по матрице")
+            elif reason:
+                if ctx in SHELL_CONTEXTS:
+                    shells_ok += 1
+                else:
+                    problems.append(f"{ctx}: Published с noEndpointsReason, но не оболочка")
+            else:
+                problems.append(f"{ctx}: Published без uriName и без noEndpointsReason")
+        elif status.lower() == "draft":
+            draft_seen.add(ctx)
+            if phase == "after" and ctx not in DRAFT_CONTEXTS:
+                problems.append(f"{ctx}: Draft, хотя манифест ждёт Published")
+        print(f"{ctx:22} {status:10} {str(version):>4} {uri_name:16} {len(endpoints):>9} {reason[:40]}")
+
+    print()
+    if unreachable and published == 0 and unreachable >= len(dtf_ctx) - len(SKIPPED_CONTEXTS):
+        print("[exit 2] by-design недоступен ни у одного контекста — не смог посмотреть")
+        sys.exit(2)
+
+    print("BCC: sourceFields.project по 16 мигрированным (только GET detail):")
+    bcc_ok = 0
+    bcc_rows = []
+    for item in dtf_ctx:
+        ctx = short_context(item["sourceRef"])
+        doc, err = get_json(f"/bounded-contexts/{item['designId']}", key)
+        if err is not None or doc is None:
+            bcc_rows.append((ctx, "ERR", ""))
+            continue
+        src = doc.get("sourceFields") or {}
+        project = (src or {}).get("project") or ""
+        if project:
+            bcc_ok += 1
+        bcc_rows.append((ctx, str(doc.get("status", "?")), project))
+    for ctx, status, project in bcc_rows:
+        print(f"  {ctx:22} {status:10} project={project!r}")
+    print(f"  итог: project непуст {bcc_ok}/{len(dtf_ctx)}")
+
+    print()
+    summary_cmd = (
+        f"COMMAND: Published {published}/14, uriName {uri_ok}/8, "
+        f"noEndpointsReason {shells_ok}/4, Draft {len(draft_seen)}/14 (манифест)"
+    )
+    summary_bcc = f"BCC: project {bcc_ok}/{len(dtf_ctx)}"
+    print(summary_cmd)
+    print(summary_bcc)
+
+    if published != expect_published:
+        problems.append(f"Published={published}, ожидалось {expect_published} (фаза {phase})")
+    if phase == "after":
+        if uri_ok != 8:
+            problems.append(f"uriName 8 ожидалось, получено {uri_ok}")
+        if shells_ok != 4:
+            problems.append(f"noEndpointsReason 4 ожидалось, получено {shells_ok}")
+        if not DRAFT_CONTEXTS.issubset(draft_seen):
+            problems.append(f"Draft манифеста не найден: {sorted(DRAFT_CONTEXTS - draft_seen)}")
+        if bcc_ok != len(dtf_ctx):
+            problems.append(f"BCC project {bcc_ok}/{len(dtf_ctx)} — ожидалось {len(dtf_ctx)}/{len(dtf_ctx)}")
+
+    print()
+    if problems:
+        print(f"[exit 1] расхождения ({len(problems)}):")
+        for p in problems:
+            print(f"  - {p}")
+        sys.exit(1)
+    print("[exit 0] матрица совпала с ожиданиями @AR")
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()
