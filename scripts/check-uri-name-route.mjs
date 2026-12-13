@@ -20,6 +20,8 @@ const H = { Accept: "application/json", "X-Gravitee-Api-Key": KEY, "Content-Type
 const SLUG = process.env.PROBE_SLUG || "probe-route";
 console.log(`uri-name-route: стенд = ${new URL(BASE).host} | slug=${SLUG}`);
 
+const TOOL = "check-uri-name-route";
+
 /** Все записи реестра с дочитыванием страниц (§13): меньше total → отказ, а не «посчитал что вижу». */
 async function pageAll(base) {
   const first = await fetch(`${base}?page=1&pageSize=100`, { headers: H });
@@ -39,6 +41,36 @@ async function pageAll(base) {
   if (total > 0 && items.length < total) throw new Error(`не дочитано ${items.length} из ${total}`);
   return items;
 }
+
+/**
+ * Уборка осиротевших проб ЭТОГО инструмента (метка probe.tool в sourceFields).
+ * Зачем: cleanup в finally не спасает, если процесс УБИТ извне — например `… | Select-Object -First N`
+ * в PowerShell обрывает конвейер и убивает дочерний процесс до finally (проверено 2026-12-13: проба
+ * `probe-route` осталась Published и всплыла в матрице как «ВНЕ identity-map»).
+ */
+async function sweep() {
+  const items = await pageAll(BASE);
+  let removed = 0;
+  for (const it of items.filter((i) => i.status !== "Deprecated")) {
+    const d = await (await fetch(`${BASE}/${it.commandApiId}`, { headers: H })).json();
+    if (String(d?.sourceFields?.["probe.tool"] ?? "") !== TOOL) continue;
+    const r = await fetch(`${BASE}/${it.commandApiId}/deprecate`, { method: "POST", headers: H, body: JSON.stringify({ reason: `orphan probe of ${TOOL}, swept`, expectedVersion: d.version }) });
+    console.log(`uri-name-route: sweep ${String(it.commandApiId).slice(0, 8)} (${d.status} v${d.version}) deprecate ${r.status}`);
+    if (r.ok) removed += 1;
+  }
+  console.log(`uri-name-route: sweep — осиротевших проб убрано ${removed}`);
+}
+
+if (process.argv.includes("--sweep")) {
+  try {
+    await sweep();
+    process.exitCode = 0;
+  } catch (e) {
+    console.error(`uri-name-route: sweep не выполнен — ${e.message}`);
+    process.exitCode = 2;
+  }
+  // дальше не идём: режим уборки завершён (без process.exit — после сети он роняет libuv)
+} else {
 
 let id = null;
 let exitCode = 2;
@@ -108,3 +140,4 @@ try {
   }
 }
 process.exitCode = exitCode;
+}
