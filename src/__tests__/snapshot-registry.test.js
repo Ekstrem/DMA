@@ -16,9 +16,11 @@ import { registryModeLabel, staleLabel, staleHint } from "../lib/registry-flow";
 
 const DMA = path.resolve(fileURLToPath(new URL("../", import.meta.url)), "..");
 
-describe("К1: Pages-сборка показывает все контексты снимка (16); документы полные", () => {
-  it("реестр (без live): total 17 = 16 снимка + демо Chat; все 16 — реальные XDiary/Chat", async () => {
-    const r = await listCanvases({ page: 1, pageSize: 50 });
+describe("К1: Pages-сборка показывает все контексты снимка; документы полные", () => {
+  it("реестр (без live): total = снимок + демо Chat; все документы снимка присутствуют", async () => {
+    // ВИТРИНА зовёт без page/pageSize — получает весь реестр (2026-12-13: снимок стал 104 документа,
+    // и жёсткий pageSize=50 обрезал бы группы)
+    const r = await listCanvases({});
     // количество берём из данных: снимок пересъёмывается, состав реестра меняется (2026-12-11: 21 = 16 + 5 канвасов DTF)
     expect(SNAPSHOT_META.count).toBe(SNAPSHOT_DOCUMENTS.length);
     expect(r.total).toBe(SNAPSHOT_META.count + 1); // + демо Chat
@@ -77,7 +79,8 @@ describe("К2: снимок в репозитории как данные; кл�
   it("поле source (URL стенда) удалено из снимка-данных", () => {
     const j = JSON.parse(fs.readFileSync(path.join(dataDir, "bcc-snapshot.json"), "utf8"));
     expect("source" in j).toBe(false);
-    expect(j.fetchedAt).toMatch(/^2026-12-10/);
+    // дата снимка НЕ хардкодится: снимок обновляется (2026-12-13 — пересобран из живого реестра)
+    expect(String(j.fetchedAt)).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 });
 
@@ -92,10 +95,21 @@ describe("К3: обновление снимка — одна команда npm
   const itWithSnapshots = snapshotsAvailable ? it : it.skip;
 
   itWithSnapshots("скрипт идемпотентен: повторный запуск даёт байт-то же содержимое", () => {
-    const before = fs.readFileSync(path.resolve(DMA, "src/data/bcc-snapshot.json"), "utf8");
-    execFileSync(process.execPath, [path.resolve(DMA, "scripts/snapshot.mjs")], { cwd: DMA, stdio: "pipe" });
-    const after = fs.readFileSync(path.resolve(DMA, "src/data/bcc-snapshot.json"), "utf8");
-    expect(after).toBe(before);
+    // ВАЖНО (2026-12-13): тест обязан писать в TEMP, а не в src/data. Иначе прогон тестов перезаписывает
+    // боевой снимок витрины снимком из Loop — и владелец видит устаревшие данные (ровно это и случилось:
+    // 21 документ без CreditBank/EShop). Здесь проверяется СКРИПТ, а не содержимое репозитория.
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dma-idem-"));
+    try {
+      const out = path.join(tmp, "out");
+      const run = () => execFileSync(process.execPath, [path.resolve(DMA, "scripts/snapshot.mjs")], { cwd: DMA, stdio: "pipe", env: { ...process.env, SNAPSHOT_OUT: out } });
+      run();
+      const before = fs.readFileSync(path.join(out, "bcc-snapshot.json"), "utf8");
+      run();
+      const after = fs.readFileSync(path.join(out, "bcc-snapshot.json"), "utf8");
+      expect(after).toBe(before);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it("скрипт ОТКАЗЫВАЕТ (exit 1, ничего не пишет) при утечке URL стенда — работает и в CI, на фикстуре", () => {
@@ -178,7 +192,7 @@ describe("К3: обновление снимка — одна команда npm
 describe("К4: метка источника «snapshot · <дата> · <count>» вместо live/demo", () => {
   it("registryModeLabel: live → preview·live·read-only; иначе — snapshot с датой и числом", () => {
     expect(registryModeLabel(true)).toBe("preview · live");
-    expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · 2026-12-10 · ${SNAPSHOT_META.count}`);
+    expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · ${String(SNAPSHOT_META.fetchedAt).slice(0, 10)} · ${SNAPSHOT_META.count}`);
     expect(registryModeLabel(false, SNAPSHOT_META)).not.toMatch(/live|демо/i);
   });
 

@@ -46,7 +46,7 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
   useEffect(() => {
     let cancelled = false;
     setState({ status: "loading", data: null, error: null });
-    listCanvases({ q: debouncedQ, page: 1, pageSize: 50 })
+    listCanvases({ q: debouncedQ }) // без page/pageSize: нужен ВЕСЬ реестр, иначе витрина обрезает группы (2026-12-13)
       .then((data) => !cancelled && setState({ status: "ready", data, error: null }))
       .catch((e) => !cancelled && setState({ status: "error", data: null, error: e }));
     return () => {
