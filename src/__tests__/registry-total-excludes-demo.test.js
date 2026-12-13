@@ -16,7 +16,9 @@ describe("Счётчик «Всего» в витрине: реестр отде
   it("в коде итог считается по registryItems (без demo), а демо показывается пометкой", () => {
     expect(SRC).toMatch(/const\s+demoCount\s*=\s*items\.filter\(\(it\)\s*=>\s*it\?\.demo\s*===\s*true\)\.length/);
     expect(SRC).toMatch(/const\s+registryTotal\s*=/);
-    expect(SRC).toMatch(/formatGroupCount\(registryTotal/);
+    // после @AR a61e9a20 главное число — контексты, поэтому formatGroupCount в подвале больше не используется;
+    // записи печатаются вторичной строкой data-registry-rows
+    expect(SRC).toMatch(/data-registry-rows/);
     expect(SRC).toMatch(/data-registry-demo/);
   });
 
