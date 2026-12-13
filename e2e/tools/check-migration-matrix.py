@@ -163,23 +163,42 @@ def main():
         print("[exit 2] by-design недоступен ни у одного контекста — не смог посмотреть")
         sys.exit(2)
 
-    print("BCC: sourceFields.project по 16 мигрированным (только GET detail):")
+    print("BCC: ДВА независимых поля (list project — read-side расчёт сервиса; detail sourceFields.project — документ):")
+    list_project = {}
+    page = 1
+    while True:
+        data, err = get_json(f"/bounded-contexts?page={page}&pageSize=100", key)
+        if err is not None or data is None:
+            print(f"  (list недоступен: {err})")
+            break
+        items = data.get("items") or []
+        for it in items:
+            list_project[it.get("id")] = it.get("project") or ""
+        if len(items) < 100:
+            break
+        page += 1
     bcc_ok = 0
+    bcc_list_ok = 0
     bcc_rows = []
     for item in dtf_ctx:
         ctx = short_context(item["sourceRef"])
         doc, err = get_json(f"/bounded-contexts/{item['designId']}", key)
         if err is not None or doc is None:
-            bcc_rows.append((ctx, "ERR", ""))
+            bcc_rows.append((ctx, "ERR", "", ""))
             continue
         src = doc.get("sourceFields") or {}
-        project = (src or {}).get("project") or ""
-        if project:
+        detail_project = (src or {}).get("project") or ""
+        # list-слой: id документа = designId (миграционные документы совпадают), но
+        # list может считать project из fallback sourceRef.repository — берём как есть
+        lp = list_project.get(doc.get("id")) or list_project.get(item["designId"]) or ""
+        if detail_project:
             bcc_ok += 1
-        bcc_rows.append((ctx, str(doc.get("status", "?")), project))
-    for ctx, status, project in bcc_rows:
-        print(f"  {ctx:22} {status:10} project={project!r}")
-    print(f"  итог: project непуст {bcc_ok}/{len(dtf_ctx)}")
+        if lp:
+            bcc_list_ok += 1
+        bcc_rows.append((ctx, str(doc.get("status", "?")), detail_project, lp))
+    for ctx, status, detail_project, lp in bcc_rows:
+        print(f"  {ctx:22} {status:10} detail.sourceFields.project={detail_project!r:8} list.project={lp!r}")
+    print(f"  итог: detail.sourceFields.project непуст {bcc_ok}/{len(dtf_ctx)}, list.project непуст {bcc_list_ok}/{len(dtf_ctx)}")
 
     print()
     summary_cmd = (
