@@ -29,8 +29,10 @@ else {
   if (snap.count !== snap.items.length) errors.push(`count (${snap.count}) ≠ items.length (${snap.items.length})`);
   if (typeof snap.total === "number" && snap.total < snap.items.length) errors.push(`total (${snap.total}) меньше items.length (${snap.items.length})`);
   if (snap.items.length <= 50) errors.push(`документов ${snap.items.length} ≤ 50 — похоже на обрезанный снимок (история «21 документ»)`);
-  const bad = snap.items.filter((d) => !d || !d.id || d.id !== d.designId || !("project" in d));
-  if (bad.length) errors.push(`документов без id=designId или без ключа project: ${bad.length} (первый: ${bad[0]?.name ?? bad[0]?.id ?? "?"})`);
+  // project И subdomain читает маппер карточек (snapshot-api.js), поэтому требуем КЛЮЧИ у каждого документа
+  // (значение null допустимо — subdomain сейчас пуст у всех 113, но форма двух генераторов должна совпадать).
+  const bad = snap.items.filter((d) => !d || !d.id || d.id !== d.designId || !("project" in d) || !("subdomain" in d));
+  if (bad.length) errors.push(`документов без id=designId или без ключей project/subdomain: ${bad.length} (первый: ${bad[0]?.name ?? bad[0]?.id ?? "?"})`);
 }
 const text = JSON.stringify(snap);
 if (/ts\.net/i.test(text)) errors.push("в снимке найден URL стенда (ts.net) — в репозиторий нельзя");
