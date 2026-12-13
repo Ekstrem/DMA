@@ -59,6 +59,9 @@ else {
       const id = head.commandApiId ?? head.id;
       const d = await (await fetch(`${BASE}/${id}`, { headers: H })).json();
       // применённость читаем по тому же полю, что и зонд: uriName / noEndpointsReason / sourceFields.project
+      // contentHash у Command живёт в publication (проверено фактом: top-level его нет); у BCC поля нет вовсе
+      const contentHash = d?.contentHash ?? d?.publication?.contentHash ?? null;
+      const sfHash = d?.sourceFieldsHash ?? null;
       const appliedValue = f.label === "sourceFields" ? (d?.sourceFields?.project ?? null) : (d?.[f.label] ?? null);
       rows.push({
         label: f.label,
@@ -66,6 +69,8 @@ else {
         version: d?.version ?? null,
         revision: d?.revision ?? null, // может отсутствовать в DTO — это фиксируем, а не выдумываем
         applied: appliedValue !== null && String(appliedValue).trim() !== "",
+        contentHash,
+        sfHash,
         value: appliedValue,
         status: d?.status,
       });
@@ -74,7 +79,9 @@ else {
     console.log(`fixture-versions: total строк Command = ${total} (для сверки «не вырос»)`);
     for (const r of rows) {
       const rev = r.revision === null || r.revision === undefined ? "revision: НЕ НАБЛЮДАЕМ" : `revision=${r.revision}`;
-      console.log(`  ${r.label.padEnd(20)} id=${r.id ?? "—"} version=${r.version ?? "—"} ${rev} | поле применено: ${r.applied} (${JSON.stringify(r.value)})`);
+      const ch = r.contentHash ? `contentHash=${String(r.contentHash).slice(0, 10)}…` : "contentHash: НЕ НАБЛЮДАЕМ";
+      const sfh = r.sfHash ? `sourceFieldsHash=${String(r.sfHash).slice(0, 10)}…` : "sourceFieldsHash: НЕ НАБЛЮДАЕМ";
+      console.log(`  ${r.label.padEnd(20)} id=${r.id ?? "—"} version=${r.version ?? "—"} ${rev} | ${ch} | ${sfh} | поле применено: ${r.applied} (${JSON.stringify(r.value)})`);
     }
 
     const missing = rows.filter((r) => r.version === null);
