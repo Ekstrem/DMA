@@ -256,20 +256,31 @@ def main():
         page += 1
     print("DETAIL по сервисам: наблюдаемость полей (форма detail различается — это надо видеть, а не находить при инциденте):")
     detail_checked = {}
+    chosen = {}
     # Command: detail по commandApiId первого активного документа Messages
     rows, _err = get_json("/command-apis/by-design/55bfdaf2-f40d-533b-85f6-610c07d60648", key)
     if isinstance(rows, list) and rows:
         doc0 = pick_active(rows)
         if doc0 and doc0.get("commandApiId"):
             detail_checked["Command"] = get_json(f"/command-apis/{doc0['commandApiId']}", key)
-    # Query: первый элемент списка → detail по queryApiId (авторитетный живой замер, @AR bc634752)
-    qlist, _qerr = get_json("/query-apis?page=1&pageSize=1", key)
+            chosen["Command"] = doc0["commandApiId"]
+    # Query: детерминированная выборка — активный документ с минимальным queryApiId
+    # (иначе два прибора берут разные документы, и хеши выглядят как расхождение стенда)
+    qlist, _qerr = get_json("/query-apis?page=1&pageSize=50", key)
     if isinstance(qlist, dict) and (qlist.get("items") or []):
-        qit = qlist["items"][0]
+        qitems = [
+            it for it in qlist["items"] if str(it.get("status", "")).lower() != "deprecated"
+        ]
+        if not qitems:  # все в выдаче Deprecated — берём как есть, чтобы не терять замер
+            qitems = list(qlist["items"])
+        qitems.sort(key=lambda it: str(it.get("queryApiId") or it.get("id") or ""))
+        qit = qitems[0]
         qid = qit.get("queryApiId") or qit.get("id")
+        chosen["Query"] = qid
         detail_checked["Query"] = get_json(f"/query-apis/{qid}", key)
     # BCC: detail по designId первого контекста
     detail_checked["BCC"] = get_json(f"/bounded-contexts/{dtf_ctx[0]['designId']}", key)
+    chosen["BCC"] = dtf_ctx[0]["designId"]
 
     axis_names = ("modelEdition", "revision", "sourceFieldsHash", "contentHash", "uriName", "noEndpointsReason", "sourceFields")
     dhead = f"{'сервис':10} " + " ".join(f"{n[:16]:>16}" for n in axis_names)
@@ -303,6 +314,10 @@ def main():
         if service == "Command":
             command_axis = doc.get("modelEdition", MISSING)
 
+    print(
+        "документы замера (фиксированы, чтобы хеши сравнивались посимвольно): "
+        + "; ".join(f"{s}={chosen.get(s, '—')}" for s in ("Command", "Query", "BCC"))
+    )
     print(
         "источники значений: без префикса — верхний уровень detail; pub: — внутри publication "
         "(Command); «~» — ключа нет (НЕ НАБЛЮДАЕМ); \"\" — ключ есть, значение пусто; "
