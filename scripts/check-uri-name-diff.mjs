@@ -69,7 +69,7 @@ async function ensureDoc(designId, content) {
 }
 
 /** Один сценарий: база from → цель to, с проверкой обоих применений. */
-async function scenario(label, field, from, to, extra = {}) {
+async function scenario(label, field, from, to, extra = {}, expectation = "canonical") { // ADR-005 §3: sourceFields — аннотация; uriName/noEndpointsReason — канон
   const designId = stableDesignId(label);
   const content = { contextName: "probe: uriName diff", apiVersion: API_VERSION, endpoints: [], busEvents: [], requestDtos: [], responseDto: { aggregateId: "Guid", version: "long", result: "Success", reasons: "string[]", isSuccess: true }, sourceFields: { ...MARK }, ...extra };
   const { id, version, created } = await ensureDoc(designId, content);
@@ -102,7 +102,7 @@ async function scenario(label, field, from, to, extra = {}) {
   const revStable = g2.body?.revision === undefined || g2.body?.revision === null ? null : String(g2.body.revision) === String(rev0);
   const revNote = revStable === null ? "revision: НЕ НАБЛЮДАЕМ" : `revision неизменен: ${revStable}`;
   console.log(`uri-name-diff: [${label}] ${created ? "создан" : "переиспользован"} id=${String(id).slice(0, 8)} | база ${baselineOk ? "применена" : "НЕ применена"} | цель ${applied ? "применена" : "NOOP"} | modelEdition ${mv0} → ${mvAfter.v} (неизменна: ${versionStable}; поле: ${mvAfter.field}) | ${revNote}`);
-  return { label, applied, baselineOk, versionStable, revStable };
+  return { label, applied, baselineOk, versionStable, revStable, expectation };
 }
 
 async function main() {
@@ -130,17 +130,25 @@ async function main() {
     const results = [];
     results.push(await scenario("uriName", "uriName", "probe-uri", "probe-uri-v2"));
     results.push(await scenario("noEndpointsReason", "noEndpointsReason", "probe: reason one", "probe: reason two", { endpoints: [] }));
-    results.push(await scenario("sourceFields", "sourceFields", { probe: "one" }, { probe: "two" }));
+    results.push(await scenario("sourceFields", "sourceFields", { probe: "one" }, { probe: "two" }, {}, "annotation"));
     const ok = results.every((x) => x.applied);
     const baselineBroken = results.some((x) => !x.baselineOk);
-    // ADR-005: применённость аннотации НЕ оправдывает подъём версии. Если поля применились, но
-    // modelEdition/revision выросли — это нарушение нормы, а не успех (мой прежний вердикт этого не ловил).
-    const bumped = results.filter((x) => x.applied && (x.versionStable === false || x.revStable === false));
-    if (bumped.length) {
-      console.log(`uri-name-diff: НАРУШЕНИЕ ADR-005 — поля применены, но оси сдвинулись: ${bumped.map((b) => b.label).join(", ")} (аннотации не меняют ни modelEdition, ни revision)`);
+    // ADR-005 §3: АННОТАЦИЯ (sourceFields) не меняет ни modelEdition, ни revision; КАНОН (uriName,
+    // noEndpointsReason, endpoints) обязан их поднять (MINOR + revision). Раньше зонд требовал неизменности
+    // от всех трёх полей — это был неверный критерий, и он «нашёл дефект» там, где семантика верна.
+    const annotation = results.filter((x) => x.expectation === "annotation");
+    const canonical = results.filter((x) => x.expectation === "canonical");
+    const annotationBroken = annotation.filter((x) => x.applied && (x.versionStable === false || x.revStable === false));
+    const canonicalStuck = canonical.filter((x) => x.applied && x.versionStable === true && x.revStable === true);
+    if (annotationBroken.length) {
+      console.log(`uri-name-diff: НАРУШЕНИЕ — аннотация подняла оси: ${annotationBroken.map((b) => b.label).join(", ")} (ADR-005 §3: sourceFields меняет только sourceFieldsHash)`);
       return 1;
     }
-    if (ok) { console.log("uri-name-diff: OK — все поля применяются при НЕИЗМЕННЫХ modelEdition и revision (ADR-005)"); return 0; }
+    if (canonicalStuck.length) {
+      console.log(`uri-name-diff: НАРУШЕНИЕ — каноническая правка НЕ подняла оси: ${canonicalStuck.map((b) => b.label).join(", ")} (ADR-005 §3: канон — MINOR + revision)`);
+      return 1;
+    }
+    if (ok) { console.log("uri-name-diff: OK — аннотация (sourceFields) оси не меняет, канон (uriName/noEndpointsReason) их поднимает — как требует ADR-005 §3"); return 0; }
     console.log(baselineBroken
       ? `uri-name-diff: NOOP — базовое значение не применилось (${results.filter((x) => !x.baselineOk).map((x) => x.label).join(", ")}); это noop-save до фикса @MRD`
       : `uri-name-diff: NOOP — потеряны поля: ${results.filter((x) => !x.applied).map((x) => x.label).join(", ")}`);
