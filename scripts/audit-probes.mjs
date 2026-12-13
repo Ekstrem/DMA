@@ -127,7 +127,10 @@ try {
       try {
         const d = await fetch(`${HOST}/api/v1/${a.path}/${pid}`, { headers: H }).then((r) => r.json());
         const sf = d?.sourceFields ?? {};
-        const unmarked = sf["probe.tool"] === undefined && sf["probe.reuse"] !== true;
+        // УТОЧНЕНИЕ ПО ФАКТУ (@DO 551dae56): 51 подозрение — это шум, в котором тонет сигнал. Предупреждаем
+        // только о Draft БЕЗ меток и с ПУСТЫМ sourceFields (как у найденной 2ae62bc7); продуктовые Draft
+        // с заполненным sourceFields — норма, их не перечисляем.
+        const unmarked = sf["probe.tool"] === undefined && sf["probe.reuse"] !== true && Object.keys(sf).length === 0;
         if (unmarked) suspects.push({ artifact: a.path, name: String(a.nameKeys.map((k) => i[k]).find(Boolean) ?? "?"), id: String(pid ?? "?") });
       } catch { /* detail недоступен — не выдумываем подозрение */ }
     }
