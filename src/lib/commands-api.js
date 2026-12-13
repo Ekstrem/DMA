@@ -36,6 +36,8 @@ function fromLiveBcc(r, bc, designId) {
     ...bc,
     _apiId: r?.aggregateId ?? r?.id ?? bc._apiId,
     _designId: r?.designId ?? designId ?? bc._designId,
+    _apiRevision: r?.revision ?? bc._apiRevision ?? null,
+    _modelEdition: r?.modelEdition ?? bc._modelEdition ?? null,
     _apiVersion: r?.version ?? bc._apiVersion,
     _apiStatus: r?.status ?? bc._apiStatus,
     _apiResult: response.result,
@@ -47,7 +49,8 @@ function fromLiveBcc(r, bc, designId) {
 async function liveBccCommand(kind, bc, { designId, reason }) {
   const doc = bcStateToDocument(bc);
   const id = bc._apiId;
-  const expectedVersion = bc._apiVersion;
+  // ADR-005: на записи — только expectedRevision (alias expectedVersion сервис больше не принимает)
+  const concurrent = { expectedRevision: bc._apiRevision ?? bc._apiVersion }; // легаси-чтение: старые загруженные состояния без revision
   if (kind === "start") {
     if (!designId) throw new EngineError(0, "Нет designId — выберите контекст во вкладке 0");
     const r = await liveJson(ARTIFACT, "POST", "", { designId, ...doc }, EngineError);
@@ -55,10 +58,10 @@ async function liveBccCommand(kind, bc, { designId, reason }) {
   }
   if (!id) throw new EngineError(0, "Документ ещё не создан: сначала Start");
   if (kind === "save") {
-    const r = await liveJson(ARTIFACT, "POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion, ...doc }, EngineError);
+    const r = await liveJson(ARTIFACT, "POST", `/${encodeURIComponent(id)}/draft`, { ...concurrent, ...doc }, EngineError);
     return fromLiveBcc(r, bc);
   }
-  const body = kind === "deprecate" ? { expectedVersion, reason } : { expectedVersion };
+  const body = kind === "deprecate" ? { ...concurrent, reason } : { ...concurrent };
   const r = await liveJson(ARTIFACT, "POST", `/${encodeURIComponent(id)}/${kind}`, body, EngineError);
   return fromLiveBcc(r, bc);
 }
@@ -135,7 +138,7 @@ const ENGINE_CFG = {
   idOf: (d) => d.aggregateId,
   designOf: (d) => ({ designId: d.designId }),
   docOf: (x) => {
-    const { designId, expectedVersion, aggregateId, version, status, reason, sourceFields, ...rest } = x;
+    const { designId, expectedVersion, expectedRevision, expectedSourceFieldsHash, aggregateId, version, status, reason, sourceFields, ...rest } = x;
     return rest;
   },
   fingerprintIgnore: ["sourceFields"], // rev 0.5: изменение только sourceFields — no-op
@@ -168,7 +171,7 @@ export function isWriteEnabled(settings) {
 /**
  * Единая точка для UI: выполняет команду и обновляет служебные поля состояния.
  * - повторный Save идёт в /draft (по `_apiId`), не в Start;
- * - expectedVersion — из загруженного документа (`_apiVersion`), не из списка;
+ * - expectedRevision — из загруженного документа (`_apiRevision`), не из списка (ADR-005);
  * - retry с тем же X-Correlation-Id не дублирует (корреляция сохраняется в `_pendingCorrelation`).
  */
 export async function executeCommand(kind, bc, { designId, writeEnabled = true, reason = "" } = {}) {
@@ -179,7 +182,7 @@ export async function executeCommand(kind, bc, { designId, writeEnabled = true, 
   const state = {
     ...bc,
     __startRequest: designId ? { designId, ...doc } : null,
-    __saveRequest: { ...doc, expectedVersion: bc._apiVersion },
+    __saveRequest: { ...doc, expectedRevision: bc._apiRevision },
   };
   return runCommand(mockEngine(), kind, state, { writeEnabled, reason });
 }

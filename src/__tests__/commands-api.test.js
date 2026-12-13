@@ -37,7 +37,7 @@ const Opts = (over = {}) => ({ designId: DESIGN, writeEnabled: true, ...over });
 beforeEach(() => resetMockCommands());
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-describe("К1: модуль реализует все 5 команд; повторный Save обновляет тот же id; expectedVersion из документа", () => {
+describe("К1: модуль реализует все 5 команд; повторный Save обновляет тот же id; expectedRevision из документа", () => {
   it("Start → Draft v1, id = designId; ответ в форме Response DTO §5", async () => {
     const { next, response } = await saveCanvas(fullBc(), Opts());
     expect(response).toMatchObject({ aggregateId: DESIGN, designId: DESIGN, version: 1, status: "Draft", result: "Success", isSuccess: true });
@@ -53,7 +53,7 @@ describe("К1: модуль реализует все 5 команд; повто
     expect(b._apiVersion).toBe(2);
   });
 
-  it("Save без _apiId невозможен — сначала Start (expectedVersion не из списка)", async () => {
+  it("Save без _apiId невозможен — сначала Start (expectedRevision не из списка)", async () => {
     await expect(executeCommand("save", fullBc(), Opts())).rejects.toMatchObject({ status: 0 });
   });
 
@@ -158,12 +158,13 @@ describe("К5: no-op, stale → 409, retry по X-Correlation-Id, token с др�
     expect(response.version).toBe(1);
   });
 
-  it("stale expectedVersion → 409, документ не изменён; проверяется до no-op", async () => {
+  it("stale expectedRevision → 409, документ не изменён; проверяется до no-op", async () => {
     const a = (await saveCanvas(fullBc(), Opts())).next;
     const b = (await saveCanvas({ ...a, purpose: "v2" }, Opts())).next;
     await expect(executeCommand("save", a, Opts())).rejects.toMatchObject({ status: 409 }); // a._apiVersion = 1 (stale), даже если содержимое то же
     const c = (await executeCommand("save", { ...b, purpose: "v2" }, Opts())).next;
-    expect(c._apiVersion).toBe(2);
+    // ADR-005: ось конкурентности — revision; после двух правок она равна 3 (Start=1, два Save), version — legacy-зеркало
+    expect(c._apiRevision ?? c._apiVersion).toBe(3);
   });
 
   it("exact retry с тем же correlation → тот же результат, второй версии нет", async () => {
@@ -221,7 +222,7 @@ describe("К7: мок в форме контракта — независимы�
     const doc = bcStateToDocument(fullBc());
     const r = mockStartCanvas({ designId: DESIGN, ...doc });
     expect(r.version).toBe(1);
-    const r2 = mockSaveCanvasDraft(DESIGN, { ...doc, purpose: "v2", expectedVersion: 1 });
+    const r2 = mockSaveCanvasDraft(DESIGN, { ...doc, purpose: "v2", expectedRevision: 1 });
     expect(r2.version).toBe(2);
   });
 });

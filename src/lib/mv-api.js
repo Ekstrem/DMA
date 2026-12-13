@@ -188,6 +188,8 @@ export function detailToMvState(d) {
   return {
     _apiId: d.materializedViewId,
     _designId: d.designId,
+    _apiRevision: d.revision ?? null,
+    _modelEdition: d.modelEdition ?? null,
     _apiVersion: d.version,
     _apiStatus: d.status,
     _storedViews: (d.views || []).map((v) => ({ viewKey: v.viewKey, tableName: v.tableName, type: v.type })), // устойчивые ключи для последующих Save
@@ -302,7 +304,7 @@ const ENGINE_CFG = {
   designOf: (d) => ({ designId: d.designId }),
   newId: () => crypto.randomUUID(),
   docOf: (x) => {
-    const { designId, materializedViewId, expectedVersion, version, status, reason, ...rest } = x;
+    const { designId, materializedViewId, expectedVersion, expectedRevision, expectedSourceFieldsHash, version, status, reason, ...rest } = x;
     return rest;
   },
   fingerprintIgnore: [],
@@ -514,14 +516,15 @@ async function afterLiveMv(r, mv) {
   const response = { version: r?.version ?? src.version, status: r?.status ?? src.status, result: r?.result ?? "Success", reasons: r?.reasons ?? [] };
   const next = fresh
     ? { ...detailToMvState(fresh), ...pickLocal(mv) }
-    : { ...mv, _apiId: id, _apiVersion: response.version, _apiStatus: response.status, _apiResult: response.result, _apiReasons: response.reasons };
+    : { ...mv, _apiId: id, _apiRevision: response.revision ?? mv._apiRevision ?? null, _modelEdition: response.modelEdition ?? mv._modelEdition ?? null, _apiVersion: response.version, _apiStatus: response.status, _apiResult: response.result, _apiReasons: response.reasons };
   return { response, next };
 }
 
 async function liveMvCommand(kind, mv, { designId, reason }) {
   const doc = mvStateToDocument(mv);
   const id = mv._apiId;
-  const expectedVersion = mv._apiVersion;
+  // ADR-005: на записи — только expectedRevision
+  const concurrent = { expectedRevision: mv._apiRevision ?? mv._apiVersion }; // легаси-чтение: старые загруженные состояния без revision
   if (kind === "start") {
     if (!designId) throw new CommandError(0, "No designId: select a context on tab 0");
     const r = await liveJson("POST", "", { designId, ...doc });
@@ -531,10 +534,10 @@ async function liveMvCommand(kind, mv, { designId, reason }) {
   }
   if (!id) throw new CommandError(0, "Document is not created yet: Start first");
   if (kind === "save") {
-    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion, ...doc });
+    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { ...concurrent, ...doc });
     return afterLiveMv(r, mv);
   }
-  const body = kind === "deprecate" ? { expectedVersion, reason } : { expectedVersion };
+  const body = kind === "deprecate" ? { ...concurrent, reason } : { ...concurrent };
   const r = await liveJson("POST", `/${encodeURIComponent(id)}/${kind}`, body);
   return afterLiveMv(r, mv);
 }

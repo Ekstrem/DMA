@@ -25,7 +25,8 @@
     "lint": "eslint src",
     "test": "vitest run",
     "test:watch": "vitest",
-    "measure:registry": "node scripts/measure-registry.mjs"
+    "measure:registry": "node scripts/measure-registry.mjs",
+    "check:canon-parity": "node scripts/check-canon-parity.mjs"
   },
   "dependencies": {
     "marked": "^15.0.12",

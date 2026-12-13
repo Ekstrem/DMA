@@ -97,6 +97,8 @@ export function detailToAggState(d) {
     _apiId: d.aggregateDesignId,
     _designId: d.designId,
     _aggregateKey: d.aggregateKey,
+    _apiRevision: d.revision ?? null,
+    _modelEdition: d.modelEdition ?? null,
     _apiVersion: d.version,
     _apiStatus: d.status,
     name: d.name ?? "",
@@ -142,7 +144,7 @@ const ENGINE_CFG = {
   stateKeyOf: { aggregateKey: "_aggregateKey" },
   newId: () => crypto.randomUUID(),
   docOf: (x) => {
-    const { designId, aggregateKey, aggregateDesignId, expectedVersion, version, status, reason, ...rest } = x;
+    const { designId, aggregateKey, aggregateDesignId, expectedVersion, expectedRevision, expectedSourceFieldsHash, version, status, reason, ...rest } = x;
     return rest;
   },
   fingerprintIgnore: [],
@@ -264,6 +266,8 @@ function fromLiveResponse(r, agg, { designId, key }) {
     _apiId: r?.aggregateDesignId ?? agg._apiId,
     _designId: r?.designId ?? designId ?? agg._designId,
     _aggregateKey: r?.aggregateKey ?? key ?? agg._aggregateKey,
+    _apiRevision: r?.revision ?? agg._apiRevision ?? null,
+    _modelEdition: r?.modelEdition ?? agg._modelEdition ?? null,
     _apiVersion: r?.version ?? agg._apiVersion,
     _apiStatus: r?.status ?? agg._apiStatus,
     _apiResult: response.result,
@@ -276,7 +280,8 @@ function fromLiveResponse(r, agg, { designId, key }) {
 async function liveAggCommand(kind, agg, { designId, aggregateKey, reason }) {
   const doc = aggStateToDocument(agg);
   const id = agg._apiId;
-  const expectedVersion = agg._apiVersion;
+  // ADR-005: на записи — только expectedRevision
+  const concurrent = { expectedRevision: agg._apiRevision ?? agg._apiVersion }; // легаси-чтение: старые загруженные состояния без revision
   const key = agg._aggregateKey ?? aggregateKey ?? slug(agg.name);
 
   if (kind === "start") {
@@ -287,10 +292,10 @@ async function liveAggCommand(kind, agg, { designId, aggregateKey, reason }) {
   }
   if (!id) throw new CommandError(0, "Документ ещё не создан: сначала Start");
   if (kind === "save") {
-    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { expectedVersion, ...doc });
+    const r = await liveJson("POST", `/${encodeURIComponent(id)}/draft`, { ...concurrent, ...doc });
     return fromLiveResponse(r, agg, { designId, key });
   }
-  const body = kind === "deprecate" ? { expectedVersion, reason } : { expectedVersion };
+  const body = kind === "deprecate" ? { ...concurrent, reason } : { ...concurrent };
   const r = await liveJson("POST", `/${encodeURIComponent(id)}/${kind}`, body);
   return fromLiveResponse(r, agg, { designId, key });
 }

@@ -40,13 +40,13 @@ describe("BCC live-транспорт (этап 2): вкладка 1 пишет 
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("save: УХОДИТ POST на край /bounded-contexts/{id}/draft с expectedVersion и ключом", async () => {
+  it("save: УХОДИТ POST на край /bounded-contexts/{id}/draft с expectedRevision и ключом", async () => {
     const r = await saveCanvas(bc(), { designId: "d-1" });
     expect(calls).toHaveLength(1);
     const c = calls[0];
     expect(c.method).toBe("POST");
     expect(c.url).toBe(`${BASE}/agg-1/draft`);
-    expect(c.body.expectedVersion).toBe(3);
+    expect(c.body.expectedRevision).toBe(3);
     expect(c.body.name).toBe("Board");
     expect(c.headers["X-Gravitee-Api-Key"]).toBe(KEY);
     // ответ сервиса → форма
@@ -67,13 +67,13 @@ describe("BCC live-транспорт (этап 2): вкладка 1 пишет 
     expect(r.next._designId).toBe("d-1");
   });
 
-  it("deprecate: тело {expectedVersion, reason}; revise/publish: {expectedVersion}", async () => {
+  it("deprecate: тело {expectedRevision, reason}; revise/publish: {expectedRevision}", async () => {
     await executeCommand("deprecate", bc(), { designId: "d-1", reason: "устарел" });
     await executeCommand("revise", bc(), { designId: "d-1" });
     expect(calls[0].url).toBe(`${BASE}/agg-1/deprecate`);
-    expect(calls[0].body).toEqual({ expectedVersion: 3, reason: "устарел" });
+    expect(calls[0].body).toEqual({ expectedRevision: 3, reason: "устарел" });
     expect(calls[1].url).toBe(`${BASE}/agg-1/revise`);
-    expect(calls[1].body).toEqual({ expectedVersion: 3 });
+    expect(calls[1].body).toEqual({ expectedRevision: 3 });
   });
 
   it("ошибка сервиса не подменяется моком: 400 с причинами пробрасывается как CommandError", async () => {

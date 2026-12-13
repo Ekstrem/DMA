@@ -83,7 +83,7 @@ describe("ADC live: пять команд через Gravitee", () => {
     expect(res.next._apiStatus).toBe("Draft");
   });
 
-  it("Save по id существующего документа идёт в /draft с expectedVersion из состояния, не из списка", async () => {
+  it("Save по id существующего документа идёт в /draft с expectedRevision из состояния, не из списка", async () => {
     setLive(true);
     const f = vi.fn(async () => okResponse({ aggregateDesignId: DOC_ID, version: 2, status: "Draft", result: "Success", reasons: [] }));
     globalThis.fetch = f;
@@ -91,7 +91,7 @@ describe("ADC live: пять команд через Gravitee", () => {
     await saveAggregateDesign(doc, { designId: DESIGN_ID });
     const [url, init] = f.mock.calls[0];
     expect(url).toBe(`${ADC_BASE}/${DOC_ID}/draft`);
-    expect(JSON.parse(init.body).expectedVersion).toBe(1);
+    expect(JSON.parse(init.body).expectedRevision).toBe(1);
   });
 
   it("Publish/Revise/Deprecate: POST /{id}/{команда}; у Deprecate — reason", async () => {
@@ -110,7 +110,7 @@ describe("ADC live: пять команд через Gravitee", () => {
       `${ADC_BASE}/${DOC_ID}/revise`,
       `${ADC_BASE}/${DOC_ID}/deprecate`,
     ]);
-    expect(calls[0].body.expectedVersion).toBe(4);
+    expect(calls[0].body.expectedRevision).toBe(4);
     expect(calls[2].body.reason).toBe("готово");
   });
 
@@ -124,7 +124,7 @@ describe("ADC live: пять команд через Gravitee", () => {
 
   it("409 stale → CommandError 409, не молчаливый успех", async () => {
     setLive(true);
-    globalThis.fetch = vi.fn(async () => okResponse({ title: "Conflict", reasons: ["expectedVersion 2, actual 5"] }, 409));
+    globalThis.fetch = vi.fn(async () => okResponse({ title: "Conflict", reasons: ["expectedRevision 2, actual 5"] }, 409));
     const doc = { ...baseState(), _apiId: DOC_ID, _apiVersion: 2 };
     await expect(executeAggCommand("save", doc, { designId: DESIGN_ID })).rejects.toMatchObject({ status: 409 });
   });
