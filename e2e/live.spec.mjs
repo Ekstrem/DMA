@@ -108,12 +108,17 @@ test("live: реестр — шесть групп, «Всего: N (актив�
   );
   await page.goto("");
   await expect(page.getByText("preview · live")).toBeVisible();
-  // итог реестра: значение задаётся env, иначе проверяем форму и нижнюю границу
-  const expectTotal = process.env.E2E_EXPECT_TOTAL;
-  const totalPattern = expectTotal
-    ? new RegExp(`^Всего: ${expectTotal} \\(активных`)
-    : /^Всего: [1-9]\d{2,} \(активных \d+/;
-  await expect(page.getByText(totalPattern)).toBeVisible({ timeout: 25000 });
+  // итог реестра: ДВА числа (@LM f5954106 / @AR a61e9a20) — «всего = записи», «активных = контексты».
+  // active задаётся env (по умолчанию 53 после уборки probe), total проверяем как 3-значное >=100.
+  const expectActive = process.env.E2E_EXPECT_ACTIVE || "53";
+  await expect(
+    page.getByText(new RegExp(`^Всего: [1-9]\\d{2,} \\(активных ${expectActive}`)),
+  ).toBeVisible({ timeout: 25000 });
+  const bundle = await page.evaluate(() => {
+    const s = Array.from(document.querySelectorAll("script[src]")).map((n) => n.getAttribute("src"));
+    return s.find((u) => u && u.includes("assets/index-")) || "—";
+  });
+  console.log(`витрина: bundle=${bundle} в ${new Date().toISOString()}`);
   // шесть групп: пять продуктов/проектов + «Проект не указан»
   const groups = page.locator("tr[data-registry-project]");
   await expect(groups.first()).toBeVisible({ timeout: 25000 });
