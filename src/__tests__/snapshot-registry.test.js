@@ -192,7 +192,8 @@ describe("К3: обновление снимка — одна команда npm
 describe("К4: метка источника «snapshot · <дата> · <count>» вместо live/demo", () => {
   it("registryModeLabel: live → preview·live·read-only; иначе — snapshot с датой и числом", () => {
     expect(registryModeLabel(true)).toBe("preview · live");
-    expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · ${String(SNAPSHOT_META.fetchedAt).slice(0, 10)} · ${SNAPSHOT_META.count}`);
+    // метка теперь печатает ВРЕМЯ снимка (@LM af797f8e), а не только дату
+    expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · ${String(SNAPSHOT_META.fetchedAt).slice(0, 16).replace("T", " ")}Z · ${SNAPSHOT_META.count}`);
     expect(registryModeLabel(false, SNAPSHOT_META)).not.toMatch(/live|демо/i);
   });
 

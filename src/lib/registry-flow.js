@@ -57,8 +57,13 @@ export function EXPORT_TARGET(tab) {
  */
 export function registryModeLabel(live, snapshotMeta = null) {
   if (live) return "preview · live";
-  const day = String(snapshotMeta?.fetchedAt || "").slice(0, 10);
-  return `snapshot · ${day} · ${snapshotMeta?.count ?? 0}`;
+  // ВРЕМЯ СНИМКА В МЕТКЕ (@LM af797f8e, @TE d88b5243): без него «snapshot · дата · N» не говорит, насколько
+  // снимок стар, и это уже дважды рождало ложный вывод «старый бандл / пропавший контекст». Формат:
+  // «snapshot · 2026-12-13 16:15Z · 104»; если времени нет — прежний вид с одной датой.
+  const raw = String(snapshotMeta?.fetchedAt || "");
+  const day = raw.slice(0, 10);
+  const time = raw.length >= 16 ? `${raw.slice(0, 16).replace("T", " ")}Z` : "";
+  return `snapshot · ${time || day} · ${snapshotMeta?.count ?? 0}`;
 }
 
 /** Счётчик вызовов StartCanvas: выбор не должен его увеличивать. Подключается в FE-001 (Start). */

@@ -176,7 +176,8 @@ describe("FE-007: реестр по GET через Gravitee", () => {
     expect(registryModeLabel(true)).toBe("preview · live");
     // дата снимка берётся ИЗ ДАННЫХ, а не хардкодом: снимок обновляется, и хардкод «2026-12-10» ловил
     // не регресс, а устаревшую дату
-    expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · ${String(SNAPSHOT_META.fetchedAt).slice(0, 10)} · ${SNAPSHOT_META.count}`);
+    // метка теперь печатает ВРЕМЯ снимка (@LM af797f8e), а не только дату
+    expect(registryModeLabel(false, SNAPSHOT_META)).toBe(`snapshot · ${String(SNAPSHOT_META.fetchedAt).slice(0, 16).replace("T", " ")}Z · ${SNAPSHOT_META.count}`);
     expect(registryModeLabel(false, SNAPSHOT_META)).not.toMatch(/live|демо/i);
     expect(isLiveMode()).toBe(true); // в live-режиме метка preview показывается
   });
