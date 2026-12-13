@@ -19,12 +19,20 @@ const H = { Accept: "application/json", "X-Gravitee-Api-Key": KEY };
 const PROBE = /probe|FE-?00\d|\btmp\b|noop-probe|canonical probe|cleanup|диагност/i;
 
 const ARTIFACTS = [
-  { path: "bounded-contexts", idKey: ["id"], nameKeys: ["name"] },
-  { path: "aggregate-designs", idKey: ["aggregateDesignId", "id"], nameKeys: ["name", "aggregateName"] },
-  { path: "command-apis", idKey: ["commandApiId", "id"], nameKeys: ["contextName", "name"] },
-  { path: "query-apis", idKey: ["queryApiId", "id"], nameKeys: ["contextName", "name"] },
-  { path: "materialized-views", idKey: ["materializedViewId", "id"], nameKeys: ["contextName", "name"] },
+  { path: "bounded-contexts", idKey: ["id"], nameKeys: ["name"], versioned: false },
+  { path: "aggregate-designs", idKey: ["aggregateDesignId", "id"], nameKeys: ["name", "aggregateName"], versioned: false },
+  { path: "command-apis", idKey: ["commandApiId", "id"], nameKeys: ["contextName", "name"], versioned: true },
+  { path: "query-apis", idKey: ["queryApiId", "id"], nameKeys: ["contextName", "name"], versioned: true },
+  { path: "materialized-views", idKey: ["materializedViewId", "id"], nameKeys: ["contextName", "name"], versioned: true },
 ];
+
+// ТРЕТИЙ ПРИЗНАК (@AR b4a25d5c): у продуктовых документов apiVersion = 1.0.0, у синтетических проб — 9.9.x
+// или иная. Ловит пробы, которые НЕ отличаются именем (проба, названная как продуктовый контекст).
+// Это предупреждение, а не приговор: канон может знать легитимные исключения. --strict превращает
+// предупреждение в отказ (exit 1), чтобы «0 проб» нельзя было объявить при синтетических версиях.
+const STRICT = process.argv.includes("--strict");
+const CANON_VERSION = "1.0.0";
+const warnings = [];
 
 const host = (() => { try { return new URL(HOST).host; } catch { return "(?)"; } })();
 console.log(`audit-probes: стенд = ${host} | проверяются все пять артефактов`);
@@ -70,6 +78,16 @@ try {
       const label = a.nameKeys.map((k) => String(i[k] ?? "")).join(" ");
       return PROBE.test(label);
     });
+    // ТРЕТИЙ ПРИЗНАК (@AR b4a25d5c): синтетическая apiVersion у активного документа = проба, даже если
+    // имя продуктовое. Проверяем только артефакты, у которых apiVersion есть в DTO.
+    if (a.versioned) {
+      for (const i of active) {
+        const ver = String(i.apiVersion ?? "").trim();
+        if (ver && ver !== CANON_VERSION) {
+          warnings.push({ artifact: a.path, name: String(a.nameKeys.map((k) => i[k]).find(Boolean) ?? "?"), apiVersion: ver, id: String(a.idKey.map((k) => i[k]).find(Boolean) ?? "?") });
+        }
+      }
+    }
     const byStatus = {};
     active.forEach((i) => (byStatus[i.status] = (byStatus[i.status] || 0) + 1));
     console.log(`\n${a.path}: всего ${items.length} | активных ${active.length} ${JSON.stringify(byStatus)} | проб среди активных: ${probes.length}`);
@@ -85,9 +103,18 @@ try {
 }
 
 console.log(`\nИТОГ: активных проб по реестру (не по ролям) = ${found}`);
+if (warnings.length) {
+  console.log(`\nПРЕДУПРЕЖДЕНИЕ (третий признак, @AR b4a25d5c): активных с apiVersion вне ${CANON_VERSION} — ${warnings.length}`);
+  for (const w of warnings) console.log(`  ⚠ ${w.artifact}: ${String(w.name).slice(0, 40)} apiVersion=${w.apiVersion} id=${w.id.slice(0, 8)}`);
+  console.log(STRICT ? "audit-probes: --strict → предупреждение считается отказом" : "audit-probes: предупреждение (не отказ); для отказа — запустить с --strict");
+} else {
+  console.log(`ПРЕДУПРЕЖДЕНИЙ нет: активных с apiVersion вне ${CANON_VERSION} — 0`);
+}
 if (unseen > 0) {
   console.log(`audit-probes: НЕПОЛНЫЙ АУДИТ — по ${unseen} артефакт(ам) нет поля имени; «0 проб» по ним не утверждается`);
   process.exitCode = 2;
+} else if (STRICT && warnings.length > 0) {
+  process.exitCode = 1;
 } else {
   console.log(found === 0 ? "audit-probes: OK — активных проб нет" : "audit-probes: ЕСТЬ активные пробы — список выше, чистить по регламенту cutover §5");
   process.exitCode = found === 0 ? 0 : 1;
