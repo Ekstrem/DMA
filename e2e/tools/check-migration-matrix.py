@@ -595,7 +595,22 @@ def main():
             bcc_ok += 1
         if lp:
             bcc_list_ok += 1
-        bcc_rows.append((ctx, str(doc.get("status", "?")), detail_project, lp))
+        status = str(doc.get("status", "?"))
+        # правило @AR 63a21a54 для BCC: sourceFields непуст + hash=null → КРАСНОЕ;
+        # null при пустых sourceFields — легально; не 64-hex — красное
+        sfh = doc.get("sourceFieldsHash", MISSING)
+        if phase == "after":
+            if sfh is MISSING:
+                problems.append(f"форма bcc.{ctx}: sourceFieldsHash отсутствует (ключа нет)")
+            elif sfh is None and src:
+                problems.append(
+                    f"форма bcc.{ctx}: sourceFields непуст ({len(src)} ключей), но sourceFieldsHash=null"
+                )
+            elif sfh is not None and not (isinstance(sfh, str) and re.fullmatch(r"[a-f0-9]{64}", sfh)):
+                problems.append(f"форма bcc.{ctx}: sourceFieldsHash={show(sfh)[:12]} — не 64 hex")
+            if doc.get("contentHash", MISSING) is MISSING:
+                problems.append(f"форма bcc.{ctx}: contentHash отсутствует на верхнем уровне")
+        bcc_rows.append((ctx, status, detail_project, lp))
     for ctx, status, detail_project, lp in bcc_rows:
         print(f"  {ctx:22} {status:10} detail.sourceFields.project={detail_project!r:8} list.project={lp!r}")
     print(f"  итог: detail.sourceFields.project непуст {bcc_ok}/{len(dtf_ctx)}, list.project непуст {bcc_list_ok}/{len(dtf_ctx)}")
