@@ -26,11 +26,34 @@ const HOST = (process.env.LIVE_HOST || "https://xdiary-vps1.taile0b6ee.ts.net").
 const BASE = `${HOST}/api/v1/command-apis`;
 const H = { Accept: "application/json", "X-Gravitee-Api-Key": KEY, "Content-Type": "application/json" };
 const host = (() => { try { return new URL(BASE).host; } catch { return "(некорректный адрес)"; } })();
-console.log(`uri-name-diff: стенд = ${host}`);
 
 const created = []; // для cleanup в finally
 const results = [];
 let exitCode = 2;
+
+// САМООПИСАНИЕ ПРОБЫ (2026-12-13): cleanup в finally покрывает исключения, но НЕ убийство процесса —
+// прерванный прогон оставил две активные пробы, которые не находил маркерный аудит (они наследуют
+// contextName шаблона). Поэтому каждая проба несёт в sourceFields метку инструмента и runId, а
+// `--sweep` убирает осиротевшие экземпляры этого инструмента по метке, независимо от того, как умер процесс.
+const RUN = randomUUID();
+const MARK = { "probe.tool": "check-uri-name-diff", "probe.run": RUN };
+const TOOL = MARK["probe.tool"];
+
+const sweep = async () => {
+  const list = await (await fetch(`${BASE}?page=1&pageSize=100`, { headers: H })).json();
+  const active = (list.items || []).filter((i) => i.status !== "Deprecated");
+  let removed = 0;
+  for (const it of active) {
+    const d = await (await fetch(`${BASE}/${it.commandApiId}`, { headers: H })).json();
+    const sf = d?.sourceFields ?? {};
+    if (sf["probe.tool"] !== TOOL) continue;
+    const res = await fetch(`${BASE}/${it.commandApiId}/deprecate`, { method: "POST", headers: H, body: JSON.stringify({ reason: `orphan probe of ${TOOL} (run ${String(sf["probe.run"] ?? "?").slice(0, 8)}), swept`, expectedVersion: d.version }) });
+    console.log(`uri-name-diff: sweep ${String(it.commandApiId).slice(0, 8)} (run ${String(sf["probe.run"] ?? "?").slice(0, 8)}) deprecate ${res.status}`);
+    if (res.ok) removed += 1;
+  }
+  console.log(`uri-name-diff: sweep — осиротевших проб убрано ${removed}`);
+  return removed;
+};
 
 const cleanup = async (id) => {
   try {
@@ -41,6 +64,20 @@ const cleanup = async (id) => {
     console.error(`uri-name-diff: cleanup НЕ ВЫПОЛНЕН для ${id} (${e.message})`);
   }
 };
+
+console.log(`uri-name-diff: стенд = ${host} | run=${RUN.slice(0, 8)}`);
+
+// режим уборки осиротевших проб (после убийства процесса cleanup в finally не выполнялся)
+if (process.argv.includes("--sweep")) {
+  try {
+    await sweep();
+    process.exitCode = 0;
+  } catch (e) {
+    console.error(`uri-name-diff: sweep не выполнен — ${e.message}`);
+    process.exitCode = 2;
+  }
+  process.exit(process.exitCode);
+}
 
 try {
   // канонический шаблон контента: любой АКТИВНЫЙ документ (Published приоритетом). До 2026-12-13 брался
@@ -63,19 +100,27 @@ try {
 
   /** Прогон одного сценария: start с field=from → save field=to (canonical тот же) → GET. */
   const scenario = async (label, field, from, to, extra = {}) => {
-    const s = await fetch(BASE, { method: "POST", headers: H, body: JSON.stringify({ ...base, ...extra, designId: randomUUID(), [field]: from }) });
+    // метка самоописания кладётся в sourceFields рядом с проверяемым значением (для sourceFields-сценария —
+    // прямо в нём), чтобы осиротевшую пробу можно было найти после убийства процесса
+    const withMark = (v) => (field === "sourceFields" ? { ...(v ?? {}), ...MARK } : { ...MARK });
+    const startBody = { ...base, ...extra, designId: randomUUID(), [field]: from, sourceFields: withMark(from) };
+    const s = await fetch(BASE, { method: "POST", headers: H, body: JSON.stringify(startBody) });
     const sj = await s.json().catch(() => ({}));
     if (!s.ok) throw new Error(`${label}: Start → ${s.status}: ${JSON.stringify(sj).slice(0, 180)}`);
     const id = sj.commandApiId ?? sj.id ?? sj.aggregateId;
     if (!id) throw new Error(`${label}: Start OK, но id не найден; ключи: ${Object.keys(sj).join(",")}`);
     created.push(id);
-    const r = await fetch(`${BASE}/${id}/draft`, { method: "POST", headers: H, body: JSON.stringify({ ...base, ...extra, expectedVersion: sj.version, [field]: to }) });
+    const saveBody = { ...base, ...extra, expectedVersion: sj.version, [field]: to, sourceFields: withMark(to) };
+    const r = await fetch(`${BASE}/${id}/draft`, { method: "POST", headers: H, body: JSON.stringify(saveBody) });
     const rj = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(`${label}: Save → ${r.status}: ${JSON.stringify(rj).slice(0, 180)}`);
     const g = await (await fetch(`${BASE}/${id}`, { headers: H })).json();
     const got = g?.[field];
-    // строки сравниваем как строки, объекты (sourceFields) — по содержимому, а не по ссылке
-    const applied = typeof to === "string" ? got === to : JSON.stringify(got ?? null) === JSON.stringify(to);
+    // строки сравниваем как строки, объекты (sourceFields) — по ПРОВЕРЯЕМЫМ ключам: в объект добавлена
+    // метка самоописания (probe.tool/probe.run), полное сравнение дало бы ложный NOOP на исправленном сервисе
+    const applied = typeof to === "string"
+      ? got === to
+      : Boolean(got) && Object.entries(to).every(([k, v]) => JSON.stringify(got[k] ?? null) === JSON.stringify(v));
     console.log(`uri-name-diff: [${label}] Start v${sj.version} → Save v${rj.version ?? "?"} | GET ${field}=${JSON.stringify(got)} | ожидалось ${JSON.stringify(to)} → ${applied ? "применено" : "NOOP (потеряно)"}`);
     results.push({ label, field, applied });
     return applied;
