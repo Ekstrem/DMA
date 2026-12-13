@@ -3,6 +3,7 @@
 //  row = (designId, apiVersion), счётчик строк для проверки reuse).
 // Прогоняем против неё все три зонда @FE по ДВА раза и проверяем: exit 0 у всех, строки не растут.
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 
 const rows = new Map(); // key = designId|apiVersion → {id, kind, doc}
@@ -11,10 +12,17 @@ rows.set("seed-design|1.0.0", { id: "id-seed", kind: "cmd", designId: "seed-desi
 let seq = 0;
 const H = { "Content-Type": "application/json" };
 
+/** sourceFieldsHash по ADR-005: SHA-256 канонизированных sourceFields (порядок ключей фиксируем сортировкой). */
+function sfHashOf(sourceFields) {
+  if (!sourceFields || typeof sourceFields !== "object") return null;
+  const canon = JSON.stringify(Object.keys(sourceFields).sort().map((k) => [k, sourceFields[k]]));
+  return createHash("sha256").update(canon).digest("hex");
+}
+
 function startRow(kind, designId, apiVersion, doc) {
   const key = `${designId}|${apiVersion}`;
   if (rows.has(key)) return { conflict: true, row: rows.get(key) };
-  const row = { id: `id-${++seq}`, kind, designId, apiVersion, doc: { ...doc, status: "Draft", version: 1, designId, apiVersion } };
+  const row = { id: `id-${++seq}`, kind, designId, apiVersion, revision: 1, doc: { ...doc, status: "Draft", version: 1, designId, apiVersion, revision: 1, sourceFieldsHash: sfHashOf(doc.sourceFields) } };
   rows.set(key, row);
   return { row };
 }
@@ -55,7 +63,8 @@ const server = http.createServer((req, res) => {
         if (m[2] === "draft") {
           // ADR-005: аннотации применяются, version НЕ меняется (version = MAJOR.MINOR канона, revision — ось канона)
           const keepStatus = row.doc.status;
-          row.doc = { ...j, status: keepStatus, version: row.doc.version, designId: row.designId, apiVersion: row.apiVersion };
+          // ADR-005: аннотации применяются, version и revision не меняются, меняется ТОЛЬКО sourceFieldsHash
+          row.doc = { ...j, status: keepStatus, version: row.doc.version, revision: row.revision, designId: row.designId, apiVersion: row.apiVersion, sourceFieldsHash: sfHashOf(j.sourceFields) };
           return json(200, { version: row.doc.version });
         }
         if (m[2] === "publish") { row.doc.status = "Published"; row.doc.version += 1; return json(200, { status: "Published", version: row.doc.version, reasons: [] }); }
@@ -85,7 +94,7 @@ const server = http.createServer((req, res) => {
         if (m[2] === "deprecate") { row.doc.status = "Deprecated"; row.doc.version += 1; return json(200, { version: row.doc.version }); }
         if (m[2] === "draft") {
           const keepStatus = row.doc.status;
-          row.doc = { ...j, status: keepStatus, version: row.doc.version, designId: row.designId };
+          row.doc = { ...j, status: keepStatus, version: row.doc.version, revision: row.revision, designId: row.designId, sourceFieldsHash: sfHashOf(j.sourceFields) };
           return json(200, { version: row.doc.version });
         }
       }
