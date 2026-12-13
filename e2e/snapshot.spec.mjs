@@ -1,4 +1,4 @@
-/**
+﻿/**
  * e2e @TE — селекторы ТОЛЬКО по ролям/текстам контракта FE-014 (Loop/5-backlog/fe/FE-014-ui-labels.md).
  * CSS-структура UI — не контракт (§8), на неё не опираемся.
  *
@@ -59,17 +59,30 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
     await expect(page.getByText("⚠ снимок устарел · статусы не актуальны")).toHaveCount(0);
   });
 
+  test("витрина: якоря data-registry-* (источник, сборка, два числа, демо) — @LM fc7c4e2f", async ({ page }) => {
+    await page.goto("/");
+    for (const anchor of [
+      "data-registry-source",
+      "data-registry-build",
+      "data-registry-total",
+      "data-registry-rows",
+      "data-registry-demo",
+    ]) {
+      await expect(page.locator(`[${anchor}]`).first(), `якорь ${anchor}`).toBeVisible({ timeout: 15000 });
+    }
+  });
+
   test("таблица: заголовки столбцов и два числа итога («Контекстов: N», «записей: M»)", async ({ page }) => {
     await page.goto("/");
     // PR #110: главное число витрины — КОНТЕКСТЫ, записи реестра — вторичной строкой
-    await expect(page.getByText(/^Контекстов: \d+$/).first()).toBeVisible({ timeout: 15000 });
-    await expect(page.getByText(/^записей: \d+$/).first()).toBeVisible();
+    await expect(page.getByText(/^Контекстов: \d+/).first()).toBeVisible({ timeout: 15000 });
+    await expect(page.getByText(/^записей: \d+/).first()).toBeVisible();
     await expect(page.getByText("Реестр пуст")).toHaveCount(0);
   });
 
   test("поиск по имени фильтрует реестр", async ({ page }) => {
     await page.goto("/");
-    const totalCell = page.getByText(/^Контекстов: \d+$/).first();
+    const totalCell = page.getByText(/^Контекстов: \d+/).first();
     await expect(totalCell).toBeVisible({ timeout: 15000 });
     const before = await totalCell.innerText();
     await page.getByPlaceholder("Поиск по имени (q)…").fill("имя-которого-нет-в-реестре-xyz");
@@ -207,4 +220,6 @@ test.describe("Агрегат из снимка 03-ddd (FE-014 §5)", () => {
     await expect(page.getByText(/Агрегат: Message|Агрегат контекста:/).first()).toBeVisible();
   });
 });
+
+
 

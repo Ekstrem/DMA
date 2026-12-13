@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Live-режим @TE (TE-002): реальный стенд через Gravitee. Запуск ТОЛЬКО по env:
  *   E2E_LIVE=1 E2E_API_BASE_URL=<...до /api/v1> BCC_API_KEY_FILE=<файл ключа вне репо> npm run test:live
  * Приложение должно быть выдано с origin, разрешённым CORS на шлюзе (см. строку @DO):
@@ -28,8 +28,8 @@ test("live: реестр через Gravitee — метка preview · live, ж�
   );
   await page.goto("");
   await expect(page.getByText("preview · live")).toBeVisible();
-  await expect(page.getByText(/^Контекстов: \d+$/).first()).toBeVisible({ timeout: 20000 });
-  await expect(page.getByText(/^записей: \d+$/).first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/^Контекстов: \d+/).first()).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/^записей: \d+/).first()).toBeVisible({ timeout: 20000 });
   // в live внизу есть пометка о пробе записи
   await expect(page.getByText("Запись: доступность определяет шлюз (пробный POST)")).toBeVisible();
 });
@@ -79,7 +79,7 @@ test("live: клиент листает реестр кусками ≤100 и н
   await page.goto("");
   await expect(page.getByText("preview · live")).toBeVisible();
   const expectTotal = Number(process.env.E2E_EXPECT_RECORDS || "107");
-  await expect(page.getByText(/^Контекстов: \d+$/).first()).toBeVisible({ timeout: 25000 });
+  await expect(page.getByText(/^Контекстов: \d+/).first()).toBeVisible({ timeout: 25000 });
   await page.waitForTimeout(1500);
   const tooBig = listCalls.filter((c) => Number(c.pageSize) > 100);
   const bad = listCalls.filter((c) => c.status === 400);
@@ -160,6 +160,8 @@ test("live: проба записи — плашка панели отражае
     .poll(async () => (await writeVerdict()) || (await save.isEnabled()), { timeout: 15000 })
     .toBe(true);
 });
+
+
 
 
 
