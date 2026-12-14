@@ -82,6 +82,21 @@ python tools/check-migration-matrix.py --mode=after --expect-command=12 `
 - Правило хешей (`63a21a54`): `sourceFields` пуст + `null` — легально; **непуст + `null` — красное**;
   не 64-hex — красное. Действует для Command/Query/ADC/MV/BCC.
 
+## Проверка наличия событий активных Query (read-only срез @DO)
+
+```powershell
+python tools/check-active-events.py ../../Loop-do/7-deploy/probe/evidence/query-active-events-2026-12-14.tsv --expect 25
+```
+
+Срез делает @DO из продовой `Commands.DomainEvents`: `event_count=COUNT(*)` для **точного**
+`SubjectName=design_id:api_version`; `Id` — идентификатор агрегата, **не события**, поэтому
+`COUNT(DISTINCT Id)` не подходит. Прибор не читает БД и не пишет на стенд. Текущий срез:
+24/25 с событиями; Соматика `8b4997ee…:1.0.0` — 0, **exit 1**. После согласованного ремонта
+нужен **новый** read-only срез @DO: exit 0 допустим только при 25/25, а не от ручной правки TSV.
+Exit 2 — повреждённый или неполный вход; этим гейтом нельзя доказать подлинность/свежесть
+предоставленного TSV или корректность SQL экспорта. Сравнение прежних 24 значений с новым
+срезом выполняется отдельно, в зоне @DO.
+
 ## Что НЕ проверяют эти тесты
 
 - полнота контракта frontend↔service — openapi-guard / parity @FE;
