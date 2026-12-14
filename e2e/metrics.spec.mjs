@@ -64,4 +64,10 @@ test("контур: /metrics — формат, семейства, рост сч
   } else {
     console.log("digest не проверяется как критерий (E2E_EXPECT_DIGEST не задан)");
   }
+  // точная идентичность артефакта (@DO b642a983): service_build_info.digest == digest образа
+  const expectedDigest = process.env.E2E_EXPECT_DIGEST_SHA;
+  if (expectedDigest) {
+    expect(digest, "digest совпадает с digest выкаченного образа").toBe(expectedDigest);
+    console.log(`digest совпал с ожидаемым: ${expectedDigest}`);
+  }
 });
