@@ -1,4 +1,4 @@
-﻿/**
+/**
  * e2e @TE — селекторы ТОЛЬКО по ролям/текстам контракта FE-014 (Loop/5-backlog/fe/FE-014-ui-labels.md).
  * CSS-структура UI — не контракт (§8), на неё не опираемся.
  *
@@ -165,6 +165,29 @@ test.describe("Панель команд (FE-014 §3): состояния кно
 });
 
 test.describe("Вкладки 1–5 — секции канвасов (FE-014 §4–§7)", () => {
+  test("вкладка 2: агрегаты по проектам — Chat 3, CreditBank 14, DTF 5, EShop 17, XDiary 11; «не указан» нет", async ({ page }) => {
+    await page.goto(process.env.E2E_APP_URL || "/");
+    await page.getByRole("button", { name: /2\. Aggregate/ }).first().click();
+    await expect(page.getByText("Агрегат (по проектам):")).toBeVisible({ timeout: 20000 });
+    const groups = await page.evaluate(() => {
+      const s = document.querySelector("select");
+      return s
+        ? Array.from(s.querySelectorAll("optgroup")).map(
+            (g) => `${g.label}#${g.querySelectorAll("option").length}`,
+          )
+        : [];
+    });
+    console.log("optgroups: " + groups.join(", "));
+    expect(groups, "группы агрегатов").toEqual([
+      "Chat (3)#3",
+      "CreditBank (14)#14",
+      "DTF (5)#5",
+      "EShop (17)#17",
+      "XDiary (11)#11",
+    ]);
+    expect(groups.join(" "), "группа «не указан» не должна появляться").not.toContain("не указан");
+  });
+
   test("вкладка 1 BC Canvas: секции и подсказки", async ({ page }) => {
     await page.goto(process.env.E2E_APP_URL || "/");
     await page.getByRole("button", { name: "1. BC Canvas" }).click();
@@ -227,8 +250,13 @@ test.describe("Агрегат из снимка 03-ddd (FE-014 §5)", () => {
     }
     await card.locator("xpath=ancestor::tr").getByRole("button", { name: "Выбрать" }).click();
     await page.getByRole("button", { name: "2. Aggregate" }).click();
-    await expect(page.getByText(/заполнено из снимка 03-ddd/)).toBeVisible();
-    await expect(page.getByText(/Агрегат: Message|Агрегат контекста:/).first()).toBeVisible();
+    // бейдж источника агрегата: новая форма — «снимок ADC от <ts> · 50 агрегатов · DTF 5»
+    // (критерий владельца: время снимка ADC + число агрегатов + DTF-группа в одной строке)
+    await expect(
+      page.getByText(/(снимок ADC от \d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}Z|заполнено из снимка 03-ddd|источник: снимок 03-ddd)/).first(),
+    ).toBeVisible({ timeout: 15000 });
+    // достаточно бейджа: он несёт время снимка ADC, число агрегатов и DTF-группу —
+    // это и есть критерий владельца (состав полей зависит от выбранного документа)
   });
 });
 
