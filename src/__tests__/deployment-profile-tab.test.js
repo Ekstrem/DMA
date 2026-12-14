@@ -86,4 +86,20 @@ describe("Вкладка 6: ползунок на оси", () => {
     // дорожка-ось и заливка прогресса
     expect(CANVAS).toMatch(/activeIndex \/ \(PROFILES\.length - 1\)/);
   });
+
+  it("МУТАЦИЯ: центры кубов РАВНОМЕРНЫ — иначе thumb (линейный) не совпадёт с насечками", () => {
+    const m = CANVAS.match(/const SLOTS = \[([^\]]+)\]/);
+    expect(m, "SLOTS не найдены").toBeTruthy();
+    const xs = m[1].split(",").map((s) => Number(s.trim()));
+    expect(xs).toHaveLength(4);
+    const gaps = xs.slice(1).map((x, i) => x - xs[i]);
+    expect(new Set(gaps).size, `шаг неравномерный: ${gaps.join(",")}`).toBe(1);
+  });
+
+  it("ползунок натянут на ту же геометрию, что ось (left/right от AXIS_*_PCT)", () => {
+    const slider = CANVAS.slice(CANVAS.indexOf("data-profile-slider"), CANVAS.indexOf("data-profile-slider") + 1800);
+    expect(slider).toMatch(/left: `\$\{AXIS_LEFT_PCT\}%`/);
+    expect(slider).toMatch(/right: `\$\{AXIS_RIGHT_PCT\}%`/);
+    expect(CANVAS).toMatch(/data-profile-bubble/); // имя профиля едет вместе с ползунком
+  });
 });
