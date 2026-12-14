@@ -62,26 +62,22 @@ function scene(kind, ox, oy, s, color = CUBE) {
 }
 
 const HERO_W = 1320;
-const HERO_H = 300;
-const SLOTS = [180, 500, 830, 1145];
+const HERO_H = 260;
+/* Центры профилей на оси. Ось рисуется НЕ в SVG, а HTML-слоем: ползунок должен ехать ПО СТРЕЛКЕ
+   (@EX 2026-12-14), поэтому стрелка и thumb живут в одном координатном пространстве. */
+const SLOTS = [180, 500, 820, 1140]; // РАВНОМЕРНЫЙ шаг: thumb ходит линейно, поэтому центры кубов, подписей и насечек обязаны совпадать
+const AXIS_LEFT_PCT = (SLOTS[0] / HERO_W) * 100;
+const AXIS_RIGHT_PCT = 100 - (SLOTS[SLOTS.length - 1] / HERO_W) * 100;
 
 function HeroScene({ active }) {
   const parts = [];
-  parts.push(`<line x1="30" y1="${HERO_H - 34}" x2="${HERO_W - 16}" y2="${HERO_H - 34}" stroke="#5a6b80" stroke-width="1.3"/>`);
-  SLOTS.forEach((x) => parts.push(`<line x1="${x}" y1="${HERO_H - 40}" x2="${x}" y2="${HERO_H - 28}" stroke="#5a6b80" stroke-width="1.3"/>`));
-  for (let i = 1; i < SLOTS.length; i++) {
-    const x = (SLOTS[i - 1] + SLOTS[i]) / 2;
-    parts.push(`<polyline points="${x - 5},${HERO_H - 39} ${x + 3},${HERO_H - 34} ${x - 5},${HERO_H - 29}" fill="none" stroke="#5a6b80" stroke-width="1.3"/>`);
-  }
-  parts.push(`<polyline points="${HERO_W - 24},${HERO_H - 39} ${HERO_W - 16},${HERO_H - 34} ${HERO_W - 24},${HERO_H - 29}" fill="none" stroke="#5a6b80" stroke-width="1.3"/>`);
+  const on = (i) => i === active;
   PROFILES.forEach((p, i) => {
-    const on = i === active;
-    if (on) parts.push(`<circle cx="${SLOTS[i]}" cy="128" r="100" fill="none" stroke="#6366f1" stroke-width="1" opacity=".45"/>`);
-    parts.push(`<g opacity="${on ? 1 : 0.45}">${scene(p.id, SLOTS[i], 135, 42, on ? ON : CUBE)}</g>`);
+    if (on(i)) parts.push(`<circle cx="${SLOTS[i]}" cy="118" r="98" fill="none" stroke="#6366f1" stroke-width="1" opacity=".45"/>`);
+    parts.push(`<g opacity="${on(i) ? 1 : 0.45}">${scene(p.id, SLOTS[i], 124, 40, on(i) ? ON : CUBE)}</g>`);
   });
   return <svg viewBox={`0 0 ${HERO_W} ${HERO_H}`} className="w-full h-auto" dangerouslySetInnerHTML={{ __html: parts.join("") }} />;
 }
-
 /* ── Вкладка ───────────────────────────────────────────────────────────────────────────────────── */
 
 export default function DeploymentProfileCanvas({ data, setData }) {
@@ -119,32 +115,26 @@ export default function DeploymentProfileCanvas({ data, setData }) {
 
         <HeroScene active={activeIndex} />
 
-        {/* Ползунок стоит НА оси: дорожка = ось, заливка показывает пройденный рост нагрузки.
-            Подписи профилей — в сетке из четырёх колонок (не absolute), иначе крайние обрезаются.
-            Имя активного профиля едет в пузырьке вместе с ползунком — движение видно явно (@EX 2026-12-14). */}
-        <div className="relative mt-2 h-14 select-none" data-slider-axis>
-          <div className="absolute left-0 right-0 top-7 h-[3px] rounded bg-slate-600/70" />
+        {/* ПОЛЗУНОК ЕДЕТ ПО САМОЙ СТРЕЛКЕ-ОСИ (@EX 2026-12-14). Единая система координат: насечки, ползунок
+            и подписи профилей стоят на одних и тех же процентах от ширины сцены (SLOTS из SVG), поэтому
+            thumb всегда точно над подписью выбранного профиля. Крайние подписи и пузырёк прижимаются к краю. */}
+        <div className="relative mt-1 h-[86px]" data-slider-axis>
+          {/* ось со стрелкой: линия + arrowhead */}
           <div
-            className="absolute left-0 top-7 h-[3px] rounded bg-indigo-400 transition-all duration-300"
-            style={{ width: `${(activeIndex / (PROFILES.length - 1)) * 100}%` }}
-          />
-          {PROFILES.map((p, i) => (
-            <span
-              key={`dot-${p.id}`}
-              className={`absolute top-[21px] block w-2.5 h-2.5 -translate-x-1/2 rounded-full transition-colors ${
-                i <= activeIndex ? "bg-indigo-300" : "bg-slate-500"
-              }`}
-              style={{ left: `${(i / (PROFILES.length - 1)) * 100}%` }}
-            />
-          ))}
-          {/* пузырёк с именем профиля — движется вместе с ползунком */}
-          <div
-            className="absolute -translate-x-1/2 transition-all duration-300 text-[11px] font-semibold text-white bg-indigo-500/90 rounded px-2 py-0.5 whitespace-nowrap"
-            style={{ left: `${(activeIndex / (PROFILES.length - 1)) * 100}%`, top: "-2px" }}
-            data-profile-bubble
+            className="absolute top-3 h-[3px] bg-slate-500/80"
+            style={{ left: `${AXIS_LEFT_PCT}%`, right: `${AXIS_RIGHT_PCT}%` }}
           >
-            {active.name}
+            <div className="absolute left-0 top-0 h-[3px] bg-indigo-400 transition-all duration-300" style={{ width: `${(activeIndex / (PROFILES.length - 1)) * 100}%` }} />
+            <span className="absolute -right-2 top-1/2 -translate-y-1/2 w-0 h-0 border-y-[6px] border-y-transparent border-l-[10px] border-l-slate-400" />
+            {PROFILES.map((p, i) => (
+              <span
+                key={`tick-${p.id}`}
+                className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-[2px] h-3 ${i <= activeIndex ? "bg-indigo-300" : "bg-slate-500"}`}
+                style={{ left: `${(i / (PROFILES.length - 1)) * 100}%` }}
+              />
+            ))}
           </div>
+          {/* range: дорожка прозрачная, thumb стоит на линии оси */}
           <input
             type="range"
             min={0}
@@ -154,15 +144,26 @@ export default function DeploymentProfileCanvas({ data, setData }) {
             onChange={(e) => selectProfile(Number(e.target.value))}
             aria-label="Профиль развёртывания"
             data-profile-slider
-            className="absolute left-0 top-[14px] w-full h-8 appearance-none bg-transparent cursor-pointer
+            className="absolute top-3 h-8 -translate-y-1/2 appearance-none bg-transparent cursor-pointer
                        [&::-webkit-slider-runnable-track]:h-[3px] [&::-webkit-slider-runnable-track]:bg-transparent
                        [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:h-5
                        [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-white
                        [&::-webkit-slider-thumb]:border-[3px] [&::-webkit-slider-thumb]:border-indigo-400
                        [&::-webkit-slider-thumb]:shadow-[0_0_0_5px_rgba(99,102,241,.28)]"
+            style={{ left: `${AXIS_LEFT_PCT}%`, right: `${AXIS_RIGHT_PCT}%`, width: `calc(100% - ${AXIS_LEFT_PCT + AXIS_RIGHT_PCT}%)` }}
           />
-        </div>
-        <div className="grid grid-cols-4 gap-2">
+          {/* пузырёк с именем профиля над thumb */}
+          <div
+            className="absolute top-[-14px] transition-all duration-300 text-[11px] font-semibold text-white bg-indigo-500/90 rounded px-2 py-0.5 whitespace-nowrap"
+            style={{
+              left: `${(SLOTS[activeIndex] / HERO_W) * 100}%`,
+              transform: "translateX(-50%)",
+            }}
+            data-profile-bubble
+          >
+            {active.name}
+          </div>
+          {/* подписи профилей — на тех же процентах, что насечки */}
           {PROFILES.map((p, i) => (
             <button
               key={`l-${p.id}`}
@@ -170,17 +171,19 @@ export default function DeploymentProfileCanvas({ data, setData }) {
               onClick={() => selectProfile(i)}
               data-profile-tick={p.id}
               data-on={i === activeIndex ? "true" : "false"}
-              className={`text-center bg-transparent px-1 py-0.5 rounded transition-colors ${
-                i === activeIndex ? "text-white" : "text-slate-400 hover:text-slate-200"
-              }`}
+              className={`absolute top-9 text-center bg-transparent px-0 py-0 whitespace-nowrap ${i === activeIndex ? "text-white" : "text-slate-400 hover:text-slate-200"}`}
+              style={{
+                left: `${(SLOTS[i] / HERO_W) * 100}%`,
+                transform: "translateX(-50%)", // центр подписи = насечка (крайние не обрезаются: в панели есть padding)
+              }}
             >
-              <span className="block text-sm font-semibold">{p.name}</span>
+              <span className="block text-sm font-semibold leading-tight">{p.name}</span>
               <span className="block text-[11px] leading-tight">{p.axis}</span>
             </button>
           ))}
+          <div className="absolute left-0 top-[26px] text-[11px] text-slate-500">Рост нагрузки →</div>
         </div>
       </div>
-
       {/* Профиль + стеки */}
       <div className="grid grid-cols-1 xl:grid-cols-[1.35fr_1fr] gap-4">
         <Section title={`Профиль: ${active.name}`} color="indigo" hint={active.axis}>
