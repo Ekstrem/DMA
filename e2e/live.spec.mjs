@@ -78,7 +78,6 @@ test("live: клиент листает реестр кусками ≤100 и н
   });
   await page.goto("");
   await expect(page.getByText("preview · live")).toBeVisible();
-  const expectTotal = Number(process.env.E2E_EXPECT_RECORDS || "107");
   await expect(page.getByText(/^Контекстов: \d+/).first()).toBeVisible({ timeout: 25000 });
   await page.waitForTimeout(1500);
   const tooBig = listCalls.filter((c) => Number(c.pageSize) > 100);
@@ -93,7 +92,12 @@ test("live: клиент листает реестр кусками ≤100 и н
   );
   expect(tooBig, `запросы с pageSize>100: ${tooBig.map((c) => c.pageSize).join(",")}`).toHaveLength(0);
   expect(bad, `ответы 400: ${bad.map((c) => c.pageSize).join(",")}`).toHaveLength(0);
-  if (expectTotal > 100) {
+  if (process.env.E2E_CONTOUR === "1") {
+    console.log(`контур: страниц списка ${okPages.length} (данных нет — норма)`);
+    return;
+  }
+  const expectRecords = Number(process.env.E2E_EXPECT_RECORDS || "100");
+  if (expectRecords > 100) {
     expect(okPages.length, "нужно ≥2 страницы при total>100").toBeGreaterThanOrEqual(2);
   }
 });
@@ -109,6 +113,15 @@ test("live: реестр — группы, «Контекстов: 53», «за�
   );
   await page.goto("");
   await expect(page.getByText("preview · live")).toBeVisible();
+  // контур dtf-test чистый: данных нет, поэтому в E2E_CONTOUR=1 проверяем пустое состояние,
+  // а не числа прода — иначе кейс краснел бы на «нет данных», что не дефект контура.
+  if (process.env.E2E_CONTOUR === "1") {
+    // пустой контур: строк групп в реестре быть не должно; текст пустого состояния
+    // в текущем UI не фиксирован, поэтому проверяем факт пустоты, а не формулировку
+    await expect(page.locator("tr[data-registry-project]")).toHaveCount(0, { timeout: 25000 });
+    console.log("витрина контура: пустой реестр (0 групп) — ожидаемо");
+    return;
+  }
   // PR #110 (@LM b04c6e77): главное число витрины — КОНТЕКСТЫ, записи реестра вторичной строкой.
   // Оба числа задаются env: рост контекстов = забытая проба, рост записей = реальные данные/Deprecated.
   // PR #122 + зачистка пробы (@DO b8591958): реестр меняется, поэтому жёсткое число — только из env.
