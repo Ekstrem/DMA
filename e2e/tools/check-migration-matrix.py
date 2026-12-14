@@ -156,7 +156,7 @@ def pick_active(rows):
     return max(active, key=edition_key)
 
 
-def matrix_for_type(tkey, key, dtf_ctx, phase, baseline=None):
+def matrix_for_type(tkey, key, dtf_ctx, phase, baseline=None, require_project=False):
     """TE-004: матрица по одному типу артефакта (только GET). Ожидания — DoR
     docs/arch/design/migration/expected-detail-matrix.md §1–§3: Draft ≠ провал,
     красный только при потере Published и при нарушении формы/оси."""
@@ -208,6 +208,23 @@ def matrix_for_type(tkey, key, dtf_ctx, phase, baseline=None):
         ch = doc.get("contentHash", MISSING)
         src_fields = doc.get("sourceFields", MISSING)
         src_nonempty = isinstance(src_fields, dict) and len(src_fields) > 0
+        # приёмка @LM 3588e083 (задача 1 @MRD): `project` в detail для ADC/Command/Query/MV,
+        # вычисляется из sourceFields.project. Проверка включается флагом --require-project,
+        # чтобы до реализации кейс не был красным по нереализованному контракту.
+        if require_project:
+            src_project = (src_fields or {}).get("project") if isinstance(src_fields, dict) else None
+            detail_project = doc.get("project", MISSING)
+            if detail_project is MISSING:
+                problems.append(f"проект {tkey}.{ctx}: ключа `project` в detail нет")
+            elif src_project:
+                if not detail_project:
+                    problems.append(
+                        f"проект {tkey}.{ctx}: sourceFields.project={src_project!r}, а detail.project={show(detail_project)}"
+                    )
+                elif str(detail_project) != str(src_project):
+                    problems.append(
+                        f"проект {tkey}.{ctx}: detail.project={detail_project!r} ≠ sourceFields.project={src_project!r}"
+                    )
         # сценарий по данным, не по имени объекта (@AR / @DO c73d0142)
         if src_nonempty:
             scenario = "annotation"
@@ -290,6 +307,7 @@ def main():
     sample = 0
     types = ["command"]
     baseline_types = None
+    require_project = False
     for arg in sys.argv[1:]:
         if arg.startswith("--phase=") or arg.startswith("--mode="):
             phase = arg.split("=", 1)[1]
@@ -305,6 +323,8 @@ def main():
                 sys.exit(2)
         if arg.startswith("--sample="):
             sample = int(arg.split("=", 1)[1])
+        if arg == "--require-project":
+            require_project = True
         if arg.startswith("--types="):
             types = [t.strip() for t in arg.split("=", 1)[1].split(",") if t.strip()]
     unknown = [t for t in types if t not in ARTIFACT_TYPES]
@@ -433,7 +453,9 @@ def main():
     for tkey in types:
         if tkey == "command":
             continue
-        type_problems, type_status[tkey] = matrix_for_type(tkey, key, dtf_ctx, phase, baseline_types)
+        type_problems, type_status[tkey] = matrix_for_type(
+            tkey, key, dtf_ctx, phase, baseline_types, require_project
+        )
         problems.extend(type_problems)
 
     print(
@@ -745,3 +767,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
