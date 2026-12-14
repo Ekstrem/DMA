@@ -138,17 +138,17 @@ Stack: Rust
 
 ---
 
-## 5. Требования к микросервису (для @AR)
+## 5. Контракт интеграции с микросервисом
 
-Ниже — что вьюхе нужно от сервиса, чтобы выбор профиля стал частью документа дизайна, а не настроением браузера.
+Ниже — требования к будущей интеграции DMA по [спецификации AR-004](../../Loop/docs/arch/design/deployment-profile-canvas/1-implementation-design.md). Они не означают, что вкладка уже сохраняет профиль на сервере.
 
 ### 5.1. Документ
 
-`deployment-profile` (шестой артефакт того же `designId`, что BCC/ADC/Command/Query/MV):
+`deployment-profile` привязан к выбранному BCC по его `designId`. Идентификаторы остальных артефактов могут отличаться: для них используются явные ссылки, а не сопоставление по имени или равенству ID.
 
 | Поле | Тип | Правило |
 |---|---|---|
-| `designId` | uuid | общий идентификатор дизайна (identity артефакта) |
+| `designId` | uuid | `designId` выбранного BCC; один поток профиля на BCC, без `apiVersion` |
 | `profile` | enum | `Single \| BudgetCqrs \| Cqrs \| Ceqrs` |
 | `language` | enum | `Rust \| DotNet \| Go \| Kotlin` |
 | `eventStore` | enum | `PostgreSQL \| MongoDB \| ScyllaDB` |
@@ -161,39 +161,42 @@ Stack: Rust
 
 - `project` — из `sourceFields.project`, обязателен в list и detail (как у BCC). Без него витрина и
   селекторы складывают документы в «не указан».
-- `deployments` — число процессов и роли по профилю (сервер считает сам, чтобы клиент не дублировал таблицу).
-- `isCustom` — признак «комбинация отличается от умолчаний профиля»: одна истина на сервере, а не в клиенте.
+- `deployments = {processes, roles}` и `isCustom` вычисляет сервер; оба поля есть в list и detail.
+- `defaults` в detail содержит эталонную тройку `eventStore`, `readStore`, `broker` для сравнения; язык не влияет на `isCustom`.
 
-### 5.3. Инварианты (кандидаты, подтвердить/отклонить @AR)
+### 5.3. Инварианты
 
-1. `profile` в `{Single, BudgetCqrs}` ⇒ `readStore` не задаётся отдельно: представления в той же БД
-   (в `BudgetCqrs` — схема `ReadModel`); `broker = InMemory`.
-2. `profile = Cqrs` ⇒ `broker` ∈ `{Postgres}` (не `InMemory`), `readStore` может совпадать с `eventStore`.
-3. `profile = Ceqrs` ⇒ `broker` обязателен (`Kafka` или `Postgres`).
-4. **РЕШЕНО @AR (AR-004, `0-deployment-profile-contract.md`, Loop `4842873`):** правка
-   `profile`/`language`/`eventStore`/`readStore`/`broker` — **КАНОНИЧЕСКАЯ: MINOR + revision**, НЕ аннотация.
-   Аннотации по ADR-005 §3 — только `sourceFields` + `verification`. Следствие для приборов: если считать
-   профиль аннотацией, будет **ложный зелёный** — проверять оба класса раздельно (как для `uriName` в Command).
-   Классификация зафиксирована в коде: `CANONICAL_PROFILE_FIELDS` / `ANNOTATION_FIELDS`
-   (`src/lib/deployment-profile.js`) и покрыта тестом `deployment-profile-axis-class.test.js`.
-6. **Одна активная комбинация на `designId`** (@AR): dev/prod — это деплой-инстансы, а не версии документа;
-   разные профили = разные `designId`, а не несколько версий одной пары.
-7. «Скрытые» поля профиля обрабатываются **строго**: сервер отвечает `400` с причиной, а не нормализует молча —
-   иначе документ сохранит неразворачиваемую комбинацию (@AR).
-5. `Publish` требует полноты: профиль выбран, стеки валидны для профиля, `project` заполнен.
+| Профиль | `readStore` | `broker` |
+|---|---|---|
+| `Single` | Вычисляется: `SameDb` | Вычисляется: `InMemory` |
+| `BudgetCqrs` | Вычисляется: `SchemaReadModel`; `eventStore` только `PostgreSQL` | Вычисляется: `InMemory` |
+| `Cqrs` | Выбор: `SameDb`, `SchemaReadModel`, `SeparatePostgres` | Вычисляется: `Postgres` |
+| `Ceqrs` | Выбор: `SchemaReadModel`, `SeparatePostgres`, `ScyllaDb` | Выбор: `Kafka` или `Postgres` |
+
+- `SchemaReadModel` требует `eventStore=PostgreSQL` в любом профиле.
+- Вычисляемые поля не отправляются в Start/Save. Даже `null` или совпадающее значение дают `400 field_not_editable`. Нельзя отправлять detail обратно как тело команды.
+- Правка профиля или стека увеличивает `modelEdition` (MINOR) и `revision`. Аннотационная правка не меняет эти оси; проверять оба случая раздельно.
+- На `designId` BCC хранится одна комбинация; dev/prod — экземпляры развёртывания, а не версии документа.
+- `Publish` повторно проверяет полноту и совместимость стека и требует заполненный `project`.
 
 ### 5.4. Команды и события
 
 Те же пять команд, что у остальных артефактов: `StartCanvas`, `SaveCanvasDraft`, `PublishCanvas`,
 `ReviseCanvas`, `DeprecateCanvas`; события — по одному на команду; `Deprecated` терминален.
-Идентичность — `designId` (+ `apiVersion`, если сервис поддерживает).
+Start использует `designId` выбранного BCC и возвращает `sourceFieldsHash`. Save передаёт `expectedRevision`
+и обязательный `expectedSourceFieldsHash`: отсутствие ключа или `null` → `400`, устаревший хеш → `409`
+даже при совпадении `revision`. Сервер проверяет оба значения атомарно до определения no-op.
+Publish/Revise/Deprecate требуют `expectedRevision`, Deprecate также требует `reason`.
 
 ### 5.5. Read-side для витрины
 
-- `GET /deployment-profiles?designId=&status=&q=&page=&pageSize=` → `{items, total}` c `project`, `profile`,
-  `updatedAt`.
-- `GET /deployment-profiles/{id}` → полный документ с вычисляемыми полями.
-- Сортировка и пагинация — как у остальных артефактов (контракт `4-query-api.md` §3).
+- `GET /api/v1/deployment-profiles?designId=&project=&status=&q=&page=&pageSize=` → `{items,total,page,pageSize}`.
+  `designId` — точный UUID BCC; фильтры объединяются через AND. Некорректный UUID → `400`, нет совпадений →
+  `200` с пустым `items` и `total: 0`. Сортировка: `updatedAt DESC, designId ASC`; нумерация с 1,
+  по умолчанию 20, максимум 100.
+- `GET /api/v1/deployment-profiles/{id}` и `GET /api/v1/deployment-profiles/by-design/{designId}` возвращают
+  один и тот же detail. Для выбранного BCC ответ `404` означает «профиль не задан»; DMA не показывает `Single`
+  как сохранённый. Ошибка чтения не равна отсутствию профиля.
 
 ### 5.6. Критерии приёмки сервиса
 
