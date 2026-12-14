@@ -1,4 +1,4 @@
-﻿/**
+/**
  * e2e @TE — селекторы ТОЛЬКО по ролям/текстам контракта FE-014 (Loop/5-backlog/fe/FE-014-ui-labels.md).
  * CSS-структура UI — не контракт (§8), на неё не опираемся.
  *
@@ -80,6 +80,16 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
       "data-registry-demo",
     ]) {
       await expect(page.locator(`[${anchor}]`).first(), `якорь ${anchor}`).toBeVisible({ timeout: 15000 });
+    }
+    // sha сборки (@LM f101af31): обязателен на ОПУБЛИКОВАННОЙ витрине (Pages),
+    // где «на сайте то, что думаем» доказывается парой бандл+sha; локальная сборка может быть без него
+    const host = new URL(page.url()).host;
+    const shaAnchor = page.locator("[data-registry-sha]").first();
+    if (host.includes("github.io")) {
+      await expect(shaAnchor, "якорь data-registry-sha на Pages").toBeVisible({ timeout: 15000 });
+    } else {
+      const hasSha = await shaAnchor.count();
+      console.log(`локальная сборка: якорь data-registry-sha ${hasSha ? "есть" : "отсутствует (допустимо)"}`);
     }
   });
 
