@@ -77,9 +77,10 @@ for (const spec of SNAPSHOTS) {
       seen.add(d.designId);
       if (d.sourceFields === null) errors.push(`items[${i}] (${d.name}): sourceFields null (контракт: null — нет)`);
       // FE-013 (канон @AR 3da21864): project ∈ {XDiary, Chat, null}; subdomain — string|null, ≤120
-      // FE-013 (канон @AR 3da21864): project ∈ {XDiary, Chat, null}; с 2026-12-11 в реестре появился проект DTF
-      // (собственные канвасы DTF импортированы на стенд пятым SHA) → добавляем DTF, расширение канона просим @AR.
-      if ("project" in d && d.project !== null && !["XDiary", "Chat", "DTF"].includes(d.project)) errors.push(`items[${i}] (${d.name}): project='${d.project}' не из {XDiary, Chat, DTF, null}`);
+      // БЕЛЫЙ СПИСОК ПРОЕКТОВ УБРАН (@LM c74483bf): в реестре уже пять проектов (XDiary, Chat, DTF, EShop,
+      // CreditBank), и жёсткий список отверг бы легальный BCC-снимок на 52. Проверяем ФОРМУ, а не перечень:
+      // project — непустая строка ≤40 либо null. Перечень проектов — данные реестра, а не константа клиента.
+      if ("project" in d && d.project !== null && (typeof d.project !== "string" || d.project.trim() === "" || d.project.length > 40)) errors.push(`items[${i}] (${d.name}): project должен быть непустой строкой ≤40 либо null`);
       if ("subdomain" in d && d.subdomain !== null && (typeof d.subdomain !== "string" || d.subdomain.length > 120)) errors.push(`items[${i}] (${d.name}): subdomain должен быть string|null, ≤120`);
       // ADR-002 (@AR dadc8c4): verification — null (не проверялся) либо object; заполняется ТОЛЬКО проверкой, ничем не подставляем.
       if ("verification" in d && d.verification !== null) {
