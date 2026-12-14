@@ -122,7 +122,8 @@ export function createRegistryController(app) {
            Если сервис отдал документ ADC (live) — он приоритетнее снимка (ниже перезапишет). */
         const snapAggs = snapshotAggregatesOf(ctxName);
         app.setAggOptions?.(snapAggs.map((a) => ({ key: a.aggregateName, origin: a.contextDir, aggregate: a })));
-        if (snapAggs.length) app.setAgg(firstSnapshotAggState(ctxName));
+        // createdWhen обязателен в DTO (3-command-api §4): форма из снимка наследует его от пустой формы
+        if (snapAggs.length) app.setAgg({ ...firstSnapshotAggState(ctxName), createdWhen: fresh.agg.createdWhen });
         // FE-002/003/004/005 этап 2: документы выбранного дизайна (если есть); ошибка одной вкладки не блокирует другие
         if (isLiveMode()) {
           try {

@@ -284,8 +284,15 @@ describe("К1 (агрегаты): данные снимка — структур
     for (const a of adc.items) {
       for (const k of ["contextName", "aggregateName", "sectionNames", "sourceText"]) expect(a, `${a.contextDir}.${k}`).toHaveProperty(k);
       expect(a.aggregateName.trim().length).toBeGreaterThan(0);
-      for (const s of a.sectionNames) expect(Object.keys(a.sourceText), `${a.aggregateName}: ${s}`).toContain(s);
-      for (const s of a.sectionNames) expect(a.sourceText[s].trim().length, `${a.aggregateName}: ${s} пуст`).toBeGreaterThan(0);
+      // sourceText бывает картой секций (03-ddd) и одной строкой markdown (живой реестр, @DO e76cfa8)
+      const asText = typeof a.sourceText === "string" ? a.sourceText : null;
+      for (const s of a.sectionNames) {
+        if (asText) expect(asText, `${a.aggregateName}: ${s}`).toContain(s);
+        else {
+          expect(Object.keys(a.sourceText), `${a.aggregateName}: ${s}`).toContain(s);
+          expect(String(a.sourceText[s]).trim().length, `${a.aggregateName}: ${s} пуст`).toBeGreaterThan(0);
+        }
+      }
     }
   });
 

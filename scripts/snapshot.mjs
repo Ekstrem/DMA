@@ -32,7 +32,10 @@ const SNAPSHOTS = [
   { name: "materialized-views", file: "docs/arch/design/migration/snapshot/materialized-views.snapshot.json", out: "src/data/mv-snapshot.json", kind: "sections", optional: true },
 ];
 
-const REQUIRED_DOC_FIELDS = ["id", "designId", "name", "status", "version", "inbound", "outbound", "language", "decisions", "assumptions", "relationships"];
+// ADR-005: поля `version` в контракте больше НЕТ (оси — modelEdition + revision). Поэтому требуется ЛЮБАЯ
+// из осей как признак ADR-005-документа; старые снимки с `version` продолжают проходить (обратная совместимость).
+const REQUIRED_DOC_FIELDS = ["id", "designId", "name", "status", "inbound", "outbound", "language", "decisions", "assumptions", "relationships"];
+const CONCURRENCY_AXIS_FIELDS = ["modelEdition", "revision", "version"];
 const REQUIRED_AGG_FIELDS = ["contextName", "aggregateName", "sectionNames", "sourceText"];
 /** Форма секций без имени артефакта (Command/Query/MV): достаточно контекста и самих секций. */
 const REQUIRED_SECTION_FIELDS = ["contextName", "sectionNames", "sourceText"];
@@ -66,6 +69,9 @@ for (const spec of SNAPSHOTS) {
     const seen = new Set();
     (items || []).forEach((d, i) => {
       for (const k of REQUIRED_DOC_FIELDS) if (!(k in d)) errors.push(`items[${i}] (${d?.name ?? "?"}): нет поля ${k}`);
+      if (!CONCURRENCY_AXIS_FIELDS.some((k) => k in d)) {
+        errors.push(`items[${i}] (${d?.name ?? "?"}): нет ни modelEdition/revision, ни version — не понять оси конкуренции`);
+      }
       if (d.id !== d.designId) errors.push(`items[${i}] (${d.name}): id ≠ designId`);
       if (seen.has(d.designId)) errors.push(`items[${i}] (${d.name}): duplicate designId ${d.designId}`);
       seen.add(d.designId);
@@ -147,6 +153,24 @@ for (const spec of SNAPSHOTS) {
   }
 
   const out = path.resolve(OUT_DIR, path.basename(spec.out));
+  // ЗАЩИТА ОТ ОТКАТА (@DO e8d64254): источник в Loop может оказаться СТАРЕЕ того, что уже в DMA
+  // (так и было: bcc-registry.snapshot.json — 21 запись от 10.12 против 52 в репозитории). Молча
+  // перезаписывать витрину старым снимком нельзя: это ровно тот класс «владелец видит устаревшие данные».
+  if (fs.existsSync(out)) {
+    try {
+      const prev = JSON.parse(fs.readFileSync(out, "utf8"));
+      const prevCount = Array.isArray(prev?.items) ? prev.items.length : 0;
+      if (items.length < prevCount) {
+        console.error(
+          `snapshot[${spec.name}]: ПРОПУЩЕН — источник устарел (${items.length} < ${prevCount} в ${path.basename(out)}); ` +
+            `обновите снимок в Loop или запустите с FORCE_SNAPSHOT_DOWNGRADE=1`
+        );
+        if (process.env.FORCE_SNAPSHOT_DOWNGRADE !== "1") continue;
+      }
+    } catch {
+      /* старый файл не читается — перезапишем */
+    }
+  }
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const payload = { ...snap, ...(staleNote ? { stale: staleNote } : {}), generatedFrom: path.basename(src) };
   fs.writeFileSync(out, JSON.stringify(stable(payload)) + "\n", "utf8");

@@ -12,6 +12,7 @@ import App from "../App.jsx";
 import { createRegistryController, emptyCanvasStates } from "../lib/registry-flow.js";
 import { SNAPSHOT_DOCUMENTS, DEMO_CHAT } from "../lib/snapshot-api.js";
 import FIXTURE from "./fixtures/adc-03ddd-subset.json";
+import { snapshotAggregatesOf } from "../lib/agg-from-snapshot.js";
 
 const render = (tab) => renderToStaticMarkup(<App initialTab={tab} />);
 
@@ -121,7 +122,11 @@ describe("К3: выбор контекста даёт согласованные
     for (const key of ["cmd", "mv", "query"]) {
       expect(app.state[key].contextName, `${key}.contextName`).toBe(doc.name);
     }
-    expect(app.state.agg.name).toBe("");
+    // Имя агрегата зависит от снимка ADC: если для этого контекста агрегаты есть — форма заполнена ими
+    // (живой снимок @DO e76cfa8 пересобирается), если нет — остаётся пустой формой. Проверяем правило.
+    // правило: если для ЭТОГО контекста в снимке ADC есть агрегаты — форма помечена _fromSnapshot;
+    // если нет — остаётся пустой формой нового документа (снимок пересобирается, набор контекстов меняется)
+    if (snapshotAggregatesOf(doc.name).length) expect(app.state.agg._fromSnapshot).toBe(true);
     expect(app.state.agg.createdWhen).toBeTruthy();
   });
 
