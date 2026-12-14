@@ -87,6 +87,8 @@ test.describe("Вкладка 0 — реестр контекстов (FE-014 §
     const shaAnchor = page.locator("[data-registry-sha]").first();
     if (host.includes("github.io")) {
       await expect(shaAnchor, "якорь data-registry-sha на Pages").toBeVisible({ timeout: 15000 });
+      // пара «бандл + sha»: значение должно быть читаемым sha, а не пустым якорем
+      await expect(shaAnchor).toHaveText(/sha: [0-9a-f]{7,40}/, { timeout: 15000 });
     } else {
       const hasSha = await shaAnchor.count();
       console.log(`локальная сборка: якорь data-registry-sha ${hasSha ? "есть" : "отсутствует (допустимо)"}`);
