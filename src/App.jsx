@@ -34,7 +34,7 @@ const TAB_META = {
   cmd: { label: "3. Command API", icon: "▶" },
   query: { label: "4. Query API", icon: "◁" },
   mv: { label: "5. MV", icon: "◫" },
-  prof: { label: "6. Профиль", icon: "◱" },
+  prof: { label: "6. Профиль развёртывания", icon: "◱" },
 };
 
 const TABS = TAB_ORDER.map((id) => ({ id, ...TAB_META[id] }));
