@@ -301,6 +301,52 @@ def matrix_for_type(tkey, key, dtf_ctx, phase, baseline=None, require_project=Fa
         problems.append(f"{tkey}: не смог прочитать ни один документ (exit 2)")
     return problems, status_by_ctx
 
+def list_project_check(tkey, key):
+    """@AR 197ca283 / @LM 3588e083: `project` обязан быть в LIST у всех активных
+    документов; у документов с непустым sourceFields.project значение обязано совпадать.
+    Раньше мой слой проверял project только в detail — дыру нашёл @AR (Query 24/25)."""
+    cfg = ARTIFACT_TYPES[tkey]
+    path = cfg["path"]
+    items = []
+    page = 1
+    while True:
+        data, err = get_json(f"{path}?page={page}&pageSize=100", key)
+        if err is not None or not isinstance(data, dict):
+            return [f"{tkey}: список недоступен ({err})"], 0, 0
+        chunk = data.get("items") or []
+        items.extend(chunk)
+        if len(chunk) < 100:
+            break
+        page += 1
+    active = [it for it in items if str(it.get("status", "")).lower() != "deprecated"]
+    missing = [it for it in active if "project" not in it]
+    problems = []
+    for it in missing:
+        problems.append(
+            f"list.project {tkey}: ключа нет у {it.get(cfg['id']) or it.get('id')} ({it.get('contextName') or it.get('name')})"
+        )
+    # значение: сверяем с detail только там, где в list.project пусто/null
+    empty = [it for it in active if "project" in it and not it.get("project")]
+    mismatched = 0
+    for it in empty:
+        doc_id = it.get(cfg["id"]) or it.get("id")
+        detail, derr = get_json(f"{path}/{doc_id}", key)
+        if derr is None and isinstance(detail, dict):
+            src = (detail.get("sourceFields") or {}).get("project")
+            if src:
+                mismatched += 1
+                problems.append(
+                    f"list.project {tkey}: у {doc_id} пусто, а sourceFields.project={src!r} — не выведено"
+                )
+        if len(problems) > 20:
+            break
+    print(
+        f"  LIST {tkey}: активных {len(active)}, project в list "
+        f"{len(active) - len(missing)}/{len(active)}; пусто у {len(empty)}, из них с sourceFields.project: {mismatched}"
+    )
+    return problems, len(active) - len(missing), len(active)
+
+
 def main():
     phase = "after"
     save_path = None
@@ -457,6 +503,9 @@ def main():
             tkey, key, dtf_ctx, phase, baseline_types, require_project
         )
         problems.extend(type_problems)
+        if require_project and phase == "after":
+            list_problems, _ok, _total = list_project_check(tkey, key)
+            problems.extend(list_problems)
 
     print(
         "BCC: ДВА независимых поля (list project — read-side расчёт сервиса; detail sourceFields.project — документ):"
