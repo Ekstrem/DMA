@@ -21,6 +21,7 @@ import { saveCommandApi, executeCmdCommand, cmdStateToDocument, commandApiOpenAp
 import { saveQueryApi, executeQueryCommand, queryPublishBlockers, queryDraftBlockers, queryStateToDocument, queryApiOpenApi } from "./lib/query-api";
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
 import { initDeploymentProfile } from "./lib/deployment-profile";
+import { snapshotAggregatesByProject, allSnapshotAggregates } from "./lib/agg-from-snapshot";
 import { aggStateFromSnapshot } from "./lib/agg-from-snapshot";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
 import { downloadMd } from "./lib/download";
@@ -87,8 +88,10 @@ export default function App({ initialTab = INITIAL_TAB }) {
 
   /* Выбор агрегата контекста: форма заполняется из документа 03-ddd (снимок), детали редактируются. */
   const selectAggregate = (key) => {
-    const opt = aggOptions.find((o) => o.key === key);
-    const next = opt ? aggStateFromSnapshot(opt.aggregate) : null;
+    // агрегат может прийти из полного списка снимка (группировка по проектам, @LM fb24d3e2), а не только
+    // из агрегатов выбранного контекста
+    const opt = aggOptions.find((o) => o.key === key) ?? { key, aggregate: allSnapshotAggregates().find((a) => a.aggregateName === key) };
+    const next = opt?.aggregate ? aggStateFromSnapshot(opt.aggregate) : null;
     if (next) {
       setAgg(next);
       showToast(`Агрегат: ${next.name || key}`);
@@ -270,21 +273,29 @@ export default function App({ initialTab = INITIAL_TAB }) {
             />
             {/* Агрегаты контекста из документа 03-ddd: открыть агрегат и править его детали.
                 Данные перенесены из снимка (материализованного представления) — плашка честно об этом говорит. */}
-            {(aggOptions.length > 0 || agg._fromSnapshot) && (
+            {/* Селектор агрегатов виден всегда, когда в снимке есть агрегаты: владелец должен УВИДЕТЬ группы
+                проектов (в т.ч. DTF), даже не выбирая контекст (@LM fb24d3e2). */}
+            {(snapshotAggregatesByProject().some((g) => g.items.length > 0) || agg._fromSnapshot) && (
               <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
-                {aggOptions.length > 1 && (
+                {snapshotAggregatesByProject().some((g) => g.items.length > 0) && (
                   <label className="flex items-center gap-2 text-slate-600">
-                    Агрегат контекста:
+                    Агрегат (по проектам):
                     <select
                       className="border border-slate-300 rounded-md px-2 py-1 text-xs bg-white"
-                      value={aggOptions.find((o) => o.key === agg._aggregateKey)?.key ?? aggOptions[0].key}
+                      value={agg._aggregateKey ?? ""}
                       onChange={(e) => selectAggregate(e.target.value)}
                     >
-                      {aggOptions.map((o) => (
-                        <option key={o.key} value={o.key}>
-                          {/* project из list-DTO (@AR 3db00ff2): агрегаты раскладываются по проектам, а не в «не указан» */}
-                          {o.aggregate?.project ? `${o.aggregate.project} · ${o.key}` : o.key}
-                        </option>
+                      <option value="">— не выбран —</option>
+                      {/* Агрегаты сгруппированы ПО ПРОЕКТАМ (@LM fb24d3e2): в режиме снимка иначе не видно
+                          агрегатов DTF, пока не совпадёт имя контекста. optgroup — группа проекта, «Проект не указан» — честная. */}
+                      {snapshotAggregatesByProject().map((g) => (
+                        <optgroup key={g.key || "__none"} label={`${g.title} (${g.items.length})`}>
+                          {g.items.map((a) => (
+                            <option key={a.aggregateName} value={a.aggregateName}>
+                              {a.aggregateName}
+                            </option>
+                          ))}
+                        </optgroup>
                       ))}
                     </select>
                   </label>
