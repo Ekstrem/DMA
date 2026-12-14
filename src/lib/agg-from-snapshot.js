@@ -341,6 +341,28 @@ export function aggStateFromSnapshot(aggregate) {
 
 const items = Array.isArray(adcSnapshot?.items) ? adcSnapshot.items : [];
 
+/**
+ * ВСЕ агрегаты снимка, сгруппированные по проекту (@LM fb24d3e2, @AR 3db00ff2).
+ * Нужно, чтобы витрина показывала агрегаты по проектам («DTF: 5»), а не только агрегаты выбранного контекста:
+ * в режиме снимка агрегаты DTF иначе не видны вообще, пока не совпадёт имя контекста.
+ * Группа «Проект не указан» — честная: у старых записей поля нет.
+ */
+export function snapshotAggregatesByProject() {
+  const byProject = new Map();
+  for (const a of items) {
+    const key = (a.project ?? "").trim() || "";
+    if (!byProject.has(key)) byProject.set(key, []);
+    byProject.get(key).push(a);
+  }
+  return [...byProject.entries()]
+    .map(([key, list]) => ({ key, title: key || "Проект не указан", items: list }))
+    .sort((a, b) => (a.key === "" ? 1 : b.key === "" ? -1 : a.key.localeCompare(b.key)));
+}
+
+/** Плоский список всех агрегатов снимка (для селектора с группировкой по проекту). */
+export function allSnapshotAggregates() {
+  return items;
+}
 /** Имя контекста реестра → агрегаты снимка. Сравнение по точному имени, затем по первому сегменту. */
 export function snapshotAggregatesOf(contextName) {
   const ctx = collapse(contextName);
