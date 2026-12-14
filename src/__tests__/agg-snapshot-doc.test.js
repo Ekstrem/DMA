@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { snapshotAggregatesOf, aggStateFromSnapshot } from "../lib/agg-from-snapshot.js";
+import { aggStateFromSnapshot } from "../lib/agg-from-snapshot.js";
+import { aggregatesOfContext } from "../lib/agg-from-snapshot.js";
+import FIXTURE from "./fixtures/adc-03ddd-subset.json";
 import { aggStateToDocument } from "../lib/agg-api.js";
 import { aggToMd } from "../lib/markdown";
 
@@ -11,7 +13,7 @@ import { aggToMd } from "../lib/markdown";
  * Что тест НЕ проверяет: качество исходных документов 03-ddd и живую отправку на стенд
  * (её проверяю прогоном в браузере, отдельно).
  */
-const AGG = snapshotAggregatesOf("Сообщения (Messages) — чат-канал")[0];
+const AGG = aggregatesOfContext(FIXTURE.items, "Сообщения (Messages) — чат-канал")[0];
 const STATE = aggStateFromSnapshot(AGG);
 
 describe("agrégat из снимка → документ и экспорт", () => {
