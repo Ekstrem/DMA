@@ -160,6 +160,13 @@ test("live: реестр — группы, «Контекстов: 53», «за�
   });
 });
 
+test("live: на проде /metrics снаружи 404 (@AR 72d2c4c2 — телеметрия не публична)", async ({ request }) => {
+  const origin = process.env.E2E_PROD_ORIGIN;
+  test.skip(!origin, "нужен E2E_PROD_ORIGIN (например https://<прод-хост>)");
+  const r = await request.get(`${origin.replace(/\/+$/, "")}/metrics`);
+  expect(r.status(), "prod /metrics снаружи").toBe(404);
+});
+
 test("live: проба записи — плашка панели отражает фактический ответ шлюза, не догадку", async ({ page }) => {
   const key = readFileSync(keyFile, "utf8").trim();
   await page.addInitScript(
