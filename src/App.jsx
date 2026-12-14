@@ -5,6 +5,7 @@ import {
   CommandApiCanvas,
   MaterializedViewsCanvas,
   QueryApiCanvas,
+  DeploymentProfileCanvas,
 } from "./canvases";
 import ContextRegistry from "./canvases/ContextRegistry";
 import CanvasActions from "./components/CanvasActions";
@@ -19,6 +20,7 @@ import { saveAggregateDesign, executeAggCommand } from "./lib/agg-api";
 import { saveCommandApi, executeCmdCommand, cmdStateToDocument, commandApiOpenApi, commandPublishBlockers } from "./lib/cmd-api";
 import { saveQueryApi, executeQueryCommand, queryPublishBlockers, queryDraftBlockers, queryStateToDocument, queryApiOpenApi } from "./lib/query-api";
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
+import { initDeploymentProfile } from "./lib/deployment-profile";
 import { aggStateFromSnapshot } from "./lib/agg-from-snapshot";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
 import { downloadMd } from "./lib/download";
@@ -32,6 +34,7 @@ const TAB_META = {
   cmd: { label: "3. Command API", icon: "▶" },
   query: { label: "4. Query API", icon: "◁" },
   mv: { label: "5. MV", icon: "◫" },
+  prof: { label: "6. Профиль", icon: "◱" },
 };
 
 const TABS = TAB_ORDER.map((id) => ({ id, ...TAB_META[id] }));
@@ -57,6 +60,7 @@ export default function App({ initialTab = INITIAL_TAB }) {
   const [cmd, setCmd] = useState(initCmd);
   const [mv, setMv] = useState(initMV);
   const [query, setQuery] = useState(initQuery);
+  const [prof, setProf] = useState(initDeploymentProfile);
 
   /* Агрегаты выбранного контекста из снимка 03-ddd (материализованное представление):
      селектор на вкладке 2, чтобы открыть агрегат (например Message) и править его детали. */
@@ -311,6 +315,9 @@ export default function App({ initialTab = INITIAL_TAB }) {
             />
             <CommandApiCanvas data={cmd} setData={setCmd} />
           </>
+        )}
+        {tab === "prof" && (
+          <DeploymentProfileCanvas data={prof} setData={setProf} />
         )}
         {tab === "mv" && (
           <>
