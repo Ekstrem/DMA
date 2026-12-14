@@ -336,6 +336,11 @@ export default function ContextRegistry({ designId, onSelectItem, onCreate, show
             {demoCount > 0 && <span data-registry-demo>{`(+ демо вне реестра: ${demoCount})`}</span>}
             <span data-registry-source>{sourceLabel}</span>
             {buildTag && <span data-registry-build>{`сборка: ${buildTag}`}</span>}
+            {/* SHA КОММИТА из CI (@LM 8121390b): имя бандла минификатор меняет, а sha деплоймента — нет;
+                поэтому «на сайте то, что мы думаем» доказывается парой «бандл + sha». */}
+            {import.meta.env.VITE_BUILD_SHA && (
+              <span data-registry-sha>{`sha: ${String(import.meta.env.VITE_BUILD_SHA).slice(0, 7)}`}</span>
+            )}
             {live && <span>Запись: доступность определяет шлюз (пробный POST)</span>}
           </div>
         )}

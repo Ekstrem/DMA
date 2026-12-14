@@ -39,7 +39,11 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      # SHA сборки печатается в бейдже витрины (@LM 8121390b): «на сайте то, что мы думаем» доказывается
+      # sha деплоймента, а не именем бандла, которое меняет минификатор
       - run: npm run build
+        env:
+          VITE_BUILD_SHA: ${{ github.sha }}
       - uses: actions/configure-pages@v4
       - uses: actions/upload-pages-artifact@v3
         with:
