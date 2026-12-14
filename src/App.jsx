@@ -282,7 +282,8 @@ export default function App({ initialTab = INITIAL_TAB }) {
                     >
                       {aggOptions.map((o) => (
                         <option key={o.key} value={o.key}>
-                          {o.key}
+                          {/* project из list-DTO (@AR 3db00ff2): агрегаты раскладываются по проектам, а не в «не указан» */}
+                          {o.aggregate?.project ? `${o.aggregate.project} · ${o.key}` : o.key}
                         </option>
                       ))}
                     </select>
