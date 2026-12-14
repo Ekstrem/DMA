@@ -384,6 +384,17 @@ export function snapshotAggregatesByProject() {
 }
 
 /** Плоский список всех агрегатов снимка (для селектора с группировкой по проекту). */
+/** Метаданные снимка ADC для бейджа: время, число агрегатов, раскладка по проектам (@LM 8d6d642a). */
+export function adcSnapshotMeta() {
+  const list = Array.isArray(adcSnapshot?.items) ? adcSnapshot.items : [];
+  const byProject = {};
+  for (const raw of list) {
+    const a = normalizeAggregate(raw);
+    const key = (a.project ?? "").trim() || "не указан";
+    byProject[key] = (byProject[key] ?? 0) + 1;
+  }
+  return { fetchedAt: adcSnapshot?.fetchedAt ?? "", count: list.length, byProject };
+}
 export function allSnapshotAggregates() {
   return items.map(normalizeAggregate);
 }

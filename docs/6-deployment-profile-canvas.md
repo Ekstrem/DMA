@@ -170,8 +170,16 @@ Stack: Rust
    (в `BudgetCqrs` — схема `ReadModel`); `broker = InMemory`.
 2. `profile = Cqrs` ⇒ `broker` ∈ `{Postgres}` (не `InMemory`), `readStore` может совпадать с `eventStore`.
 3. `profile = Ceqrs` ⇒ `broker` обязателен (`Kafka` или `Postgres`).
-4. Смена профиля **не двигает** `modelEdition` сама по себе: это правка содержимого (аннотация? нет —
-   значит MINOR по ADR-005, как `uriName`). Требуется решение @AR: к какому классу отнести `profile`.
+4. **РЕШЕНО @AR (AR-004, `0-deployment-profile-contract.md`, Loop `4842873`):** правка
+   `profile`/`language`/`eventStore`/`readStore`/`broker` — **КАНОНИЧЕСКАЯ: MINOR + revision**, НЕ аннотация.
+   Аннотации по ADR-005 §3 — только `sourceFields` + `verification`. Следствие для приборов: если считать
+   профиль аннотацией, будет **ложный зелёный** — проверять оба класса раздельно (как для `uriName` в Command).
+   Классификация зафиксирована в коде: `CANONICAL_PROFILE_FIELDS` / `ANNOTATION_FIELDS`
+   (`src/lib/deployment-profile.js`) и покрыта тестом `deployment-profile-axis-class.test.js`.
+6. **Одна активная комбинация на `designId`** (@AR): dev/prod — это деплой-инстансы, а не версии документа;
+   разные профили = разные `designId`, а не несколько версий одной пары.
+7. «Скрытые» поля профиля обрабатываются **строго**: сервер отвечает `400` с причиной, а не нормализует молча —
+   иначе документ сохранит неразворачиваемую комбинацию (@AR).
 5. `Publish` требует полноты: профиль выбран, стеки валидны для профиля, `project` заполнен.
 
 ### 5.4. Команды и события

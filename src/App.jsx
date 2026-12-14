@@ -21,7 +21,7 @@ import { saveCommandApi, executeCmdCommand, cmdStateToDocument, commandApiOpenAp
 import { saveQueryApi, executeQueryCommand, queryPublishBlockers, queryDraftBlockers, queryStateToDocument, queryApiOpenApi } from "./lib/query-api";
 import { initBC, initAgg, initCmd, initMV, initQuery } from "./lib/schema";
 import { initDeploymentProfile } from "./lib/deployment-profile";
-import { snapshotAggregatesByProject, allSnapshotAggregates } from "./lib/agg-from-snapshot";
+import { snapshotAggregatesByProject, allSnapshotAggregates, adcSnapshotMeta } from "./lib/agg-from-snapshot";
 import { aggStateFromSnapshot } from "./lib/agg-from-snapshot";
 import { bcToMd, aggToMd, cmdToMd, mvToMd, queryToMd } from "./lib/markdown";
 import { downloadMd } from "./lib/download";
@@ -301,7 +301,12 @@ export default function App({ initialTab = INITIAL_TAB }) {
                   </label>
                 )}
                 {aggOptions.length === 1 && <span className="text-slate-600">Агрегат: <span className="font-medium">{aggOptions[0].key}</span></span>}
-                {agg._fromSnapshot && (
+                {/* Бейдж снимка ADC (@LM 8d6d642a): владелец должен видеть ВРЕМЯ снимка и что DTF-агрегаты
+                    в нём есть, а не гадать, почему группа пустая. */}
+                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600" data-adc-snapshot>
+                  {`снимок ADC от ${String(adcSnapshotMeta().fetchedAt).slice(0, 16).replace("T", " ")}Z · ${adcSnapshotMeta().count} агрегатов`}
+                  {adcSnapshotMeta().byProject?.DTF ? ` · DTF ${adcSnapshotMeta().byProject.DTF}` : ""}
+                </span>                {agg._fromSnapshot && (
                   <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900" title={`Перенесено из документа ${agg._origin}; сохраните черновик, чтобы завести документ на сервере`}>
                     заполнено из снимка 03-ddd · {agg._origin}
                   </span>
