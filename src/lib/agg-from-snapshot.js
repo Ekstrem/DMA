@@ -27,11 +27,34 @@ const SECTION_PATTERNS = {
   size: /^\s*9\./,
 };
 
+/**
+ * Нормализация агрегата: `sourceText` бывает ДВУХ форматов — карта «имя секции → текст» (снимок 03-ddd)
+ * и одна строка markdown (снимок из живого реестра, @DO e76cfa8). Приводим к карте: режем по заголовкам
+ * `## `; если заголовков нет — кладём весь текст под первую известную секцию.
+ */
+export function normalizeAggregate(aggregate) {
+  if (!aggregate) return aggregate;
+  const st = aggregate.sourceText;
+  if (!st || typeof st !== "string") return aggregate;
+  const sections = {};
+  const parts = st.split(/\r?\n(?=##\s+)/);
+  for (const part of parts) {
+    const m = part.match(/^##\s+(.+)\r?\n([\s\S]*)$/);
+    if (m) sections[m[1].trim()] = m[2].trim();
+  }
+  const names = Object.keys(sections);
+  return {
+    ...aggregate,
+    sourceText: names.length ? sections : { [aggregate.sectionNames?.[0] ?? "1. Name (Имя)"]: String(st).trim() },
+    sectionNames: names.length ? names : aggregate.sectionNames ?? [],
+  };
+}
 /** Текст секции по её номеру («3. State Transitions»); подписи секций в разных документах различаются. */
 export function sectionOf(aggregate, key) {
-  const names = aggregate?.sectionNames ?? [];
+  const agg = normalizeAggregate(aggregate);
+  const names = agg?.sectionNames ?? [];
   const name = names.find((n) => SECTION_PATTERNS[key].test(n));
-  return name ? String(aggregate.sourceText?.[name] ?? "") : "";
+  return name ? String(agg.sourceText?.[name] ?? "") : "";
 }
 
 /** Все markdown-таблицы секции: секция может содержать несколько таблиц подряд через пустую строку. */
@@ -349,7 +372,8 @@ const items = Array.isArray(adcSnapshot?.items) ? adcSnapshot.items : [];
  */
 export function snapshotAggregatesByProject() {
   const byProject = new Map();
-  for (const a of items) {
+  for (const raw of items) {
+    const a = normalizeAggregate(raw);
     const key = (a.project ?? "").trim() || "";
     if (!byProject.has(key)) byProject.set(key, []);
     byProject.get(key).push(a);
@@ -361,18 +385,28 @@ export function snapshotAggregatesByProject() {
 
 /** Плоский список всех агрегатов снимка (для селектора с группировкой по проекту). */
 export function allSnapshotAggregates() {
-  return items;
+  return items.map(normalizeAggregate);
 }
 /** Имя контекста реестра → агрегаты снимка. Сравнение по точному имени, затем по первому сегменту. */
 export function snapshotAggregatesOf(contextName) {
+  return aggregatesOfContext(items, contextName);
+}
+
+/**
+ * Тот же разбор, но по ПЕРЕДАННОМУ набору агрегатов. Нужен тестам: снимок ADC периодически пересобирается
+ * (@DO e76cfa8 — уже живые документы без разделов 03-ddd), а правила разбора обязаны проверяться на
+ * фиксированной фикстуре, а не на «сегодняшнем файле».
+ */
+export function aggregatesOfContext(sourceItems, contextName) {
+  const list = Array.isArray(sourceItems) ? sourceItems : [];
   const ctx = collapse(contextName);
   if (!ctx) return [];
-  const exact = items.filter((a) => collapse(a.contextName) === ctx);
+  const exact = list.filter((a) => collapse(a.contextName) === ctx).map(normalizeAggregate);
   if (exact.length) return exact;
   // реестр может нести уточнение («… — чат-канал»), документ 03-ddd — короче; сверяем по началу строки
   const head = ctx.split(/[—(]/)[0].trim().toLowerCase();
   if (!head) return [];
-  return items.filter((a) => collapse(a.contextName).toLowerCase().startsWith(head));
+  return list.filter((a) => collapse(a.contextName).toLowerCase().startsWith(head)).map(normalizeAggregate);
 }
 
 /** Состояние формы для первого агрегата контекста (или null, если в снимке агрегатов нет). */

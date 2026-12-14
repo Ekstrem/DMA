@@ -95,7 +95,15 @@ for (const spec of SNAPSHOTS) {
     (items || []).forEach((a, i) => {
       for (const k of REQUIRED_AGG_FIELDS) if (!(k in a)) errors.push(`items[${i}] (${a?.contextDir ?? "?"}): нет поля ${k}`);
       const sections = a.sectionNames || [];
-      for (const s of sections) if (!(s in (a.sourceText || {}))) errors.push(`items[${i}] (${a.aggregateName}): секция «${s}» есть в sectionNames, нет в sourceText`);
+      // sourceText бывает картой секций (03-ddd) и одной строкой markdown (снимок из живого реестра, @DO e76cfa8)
+      const asText = typeof a.sourceText === "string" ? a.sourceText : null;
+      for (const s of sections) {
+        if (asText) {
+          if (!asText.includes(s)) errors.push(`items[${i}] (${a.aggregateName}): секция «${s}» объявлена, но не найдена в тексте`);
+        } else if (!(s in (a.sourceText || {}))) {
+          errors.push(`items[${i}] (${a.aggregateName}): секция «${s}» есть в sectionNames, нет в sourceText`);
+        }
+      }
       if (!a.aggregateName || !String(a.aggregateName).trim()) errors.push(`items[${i}] (${a.contextName}): пустое aggregateName`);
     });
   }

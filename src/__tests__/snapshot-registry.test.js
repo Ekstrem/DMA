@@ -276,10 +276,11 @@ describe("К6: status показывается как есть — маппин�
 
 import adc from "../data/adc-snapshot.json";
 
-describe("К1 (агрегаты): данные снимка 14 агрегатов — структура и отсутствие выдуманных полей", () => {
-  it("14 агрегатов, у каждого contextName/aggregateName/sectionNames/sourceText; секции совпадают с sourceText", () => {
-    expect(adc.count).toBe(14);
-    expect(adc.items).toHaveLength(14);
+describe("К1 (агрегаты): данные снимка — структура и отсутствие выдуманных полей", () => {
+  it("у каждого агрегата есть contextName/aggregateName/sectionNames/sourceText; секции совпадают с sourceText", () => {
+    // количество НЕ фиксируем: снимок пересобирается из живого реестра (@DO e76cfa8 — 50 активных)
+    expect(adc.count).toBe(adc.items.length);
+    expect(adc.items.length).toBeGreaterThan(0);
     for (const a of adc.items) {
       for (const k of ["contextName", "aggregateName", "sectionNames", "sourceText"]) expect(a, `${a.contextDir}.${k}`).toHaveProperty(k);
       expect(a.aggregateName.trim().length).toBeGreaterThan(0);

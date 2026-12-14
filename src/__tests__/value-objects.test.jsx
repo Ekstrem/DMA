@@ -7,7 +7,8 @@ import {
   emptyVo,
 } from "../lib/value-objects.js";
 import { aggStateToDocument, detailToAggState } from "../lib/agg-api.js";
-import { snapshotAggregatesOf, aggStateFromSnapshot } from "../lib/agg-from-snapshot.js";
+import { aggregatesOfContext, aggStateFromSnapshot } from "../lib/agg-from-snapshot.js";
+import FIXTURE from "./fixtures/adc-03ddd-subset.json";
 import ValueObjectsSection from "../canvases/ValueObjectsSection.jsx";
 import Modal from "../components/Modal.jsx";
 
@@ -71,7 +72,7 @@ describe("К2: API не меняется — sourceProps текстом, isRoot 
   });
 
   it("снимок 03-ddd даёт атрибуты структурно (Message: 7 VO, у корня — свои атрибуты)", () => {
-    const st = aggStateFromSnapshot(snapshotAggregatesOf("Сообщения (Messages) — чат-канал")[0]);
+    const st = aggStateFromSnapshot(aggregatesOfContext(FIXTURE.items, "Сообщения (Messages) — чат-канал")[0]);
     expect(st.valueObjects).toHaveLength(7);
     const root = st.valueObjects.find((v) => v.isRoot === "Да");
     expect(root.name).toContain("Message (AR)");

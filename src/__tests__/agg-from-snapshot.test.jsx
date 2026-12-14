@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { snapshotAggregatesOf, aggStateFromSnapshot, tableOf, sectionOf } from "../lib/agg-from-snapshot.js";
+import { snapshotAggregatesOf, aggregatesOfContext, aggStateFromSnapshot, tableOf, sectionOf } from "../lib/agg-from-snapshot.js";
+import FIXTURE from "./fixtures/adc-03ddd-subset.json";
 import AggregateCanvas from "../canvases/AggregateCanvas.jsx";
 
 /**
@@ -15,7 +16,8 @@ import AggregateCanvas from "../canvases/AggregateCanvas.jsx";
 const MSG_CTX = "Сообщения (Messages) — чат-канал";
 
 describe("К1: агрегат Message из снимка раскладывается по секциям формы (без выдумывания)", () => {
-  const list = snapshotAggregatesOf(MSG_CTX);
+  // разбор проверяем на ФИКСТУРЕ 03-ddd: живой снимок ADC пересобирается (@DO e76cfa8) и разделов 03-ddd в нём нет
+  const list = aggregatesOfContext(FIXTURE.items, MSG_CTX);
   const state = aggStateFromSnapshot(list[0]);
 
   it("контекст реестра находит агрегат снимка (точное имя и с суффиксом «— чат-канал»)", () => {
@@ -91,7 +93,7 @@ describe("К2: правила разбора — markdown-таблица и от
 });
 
 describe("К3: РЕНДЕР формы с агрегатом Message (то, что видит пользователь)", () => {
-  const state = aggStateFromSnapshot(snapshotAggregatesOf(MSG_CTX)[0]);
+  const state = aggStateFromSnapshot(aggregatesOfContext(FIXTURE.items, MSG_CTX)[0]);
   const markup = renderToStaticMarkup(<AggregateCanvas data={state} setData={() => {}} />);
 
   it("в форме видно данные агрегата: имя, команды, события, инварианты", () => {

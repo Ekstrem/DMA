@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { snapshotAggregatesOf, aggStateFromSnapshot } from "../lib/agg-from-snapshot.js";
+import { aggStateFromSnapshot } from "../lib/agg-from-snapshot.js";
+import { aggregatesOfContext } from "../lib/agg-from-snapshot.js";
+import FIXTURE from "./fixtures/adc-03ddd-subset.json";
 
 /**
  * 2026-12-11, @AR 4fa858fa «MIGRATION ADC EXECUTED, migration as-is». Живой документ Message на стенде
@@ -13,7 +15,7 @@ import { snapshotAggregatesOf, aggStateFromSnapshot } from "../lib/agg-from-snap
  * @AR в legacy-parse-rules.md (52026ee).
  */
 describe("03-ddd → форма: Message разбирается полностью (сверка с потерями миграции 4fa858fa)", () => {
-  const st = aggStateFromSnapshot(snapshotAggregatesOf("Сообщения (Messages) — чат-канал")[0]);
+  const st = aggStateFromSnapshot(aggregatesOfContext(FIXTURE.items, "Сообщения (Messages) — чат-канал")[0]);
 
   it("7 объектов-значений, не 1: имена с суффиксами (AR)/(VO) сохраняются", () => {
     expect(st.valueObjects).toHaveLength(7);
