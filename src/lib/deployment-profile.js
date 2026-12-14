@@ -114,6 +114,40 @@ export const PROFILES = [
   },
 ];
 
+/**
+ * Набор настроек РАСТЁТ с профилем (владелец 2026-12-14):
+ *  Single      — только язык и одна БД (агрегаты, события и представления в одной);
+ *  BudgetCqrs  — то же, но чтение идёт в отдельную СХЕМУ той же БД;
+ *  Cqrs        — появляется деление: БД агрегатов/событий и БД материализованных представлений
+ *                (ими может быть одна и та же БД);
+ *  Ceqrs       — к предыдущему добавляется брокер событий (Kafka или Postgres; своего у нас пока нет).
+ */
+export const STACK_FIELDS = {
+  single: [
+    { key: "language", label: "Язык" },
+    { key: "eventStore", label: "База данных", hint: "одна БД для агрегатов, событий и представлений" },
+  ],
+  budget: [
+    { key: "language", label: "Язык" },
+    { key: "eventStore", label: "База данных", hint: "та же БД, чтение — из отдельной схемы ReadModel" },
+  ],
+  cqrs: [
+    { key: "language", label: "Язык" },
+    { key: "eventStore", label: "БД агрегатов и событий" },
+    { key: "readStore", label: "БД материализованных представлений", hint: "может быть та же, что и БД агрегатов" },
+  ],
+  ceqrs: [
+    { key: "language", label: "Язык" },
+    { key: "eventStore", label: "БД агрегатов и событий" },
+    { key: "readStore", label: "БД материализованных представлений", hint: "может быть та же, что и БД агрегатов" },
+    { key: "broker", label: "Брокер событий", hint: "своего брокера пока нет: Kafka или Postgres" },
+  ],
+};
+
+/** Поля, видимые для профиля (порядок = порядок на форме). */
+export function stackFieldsFor(profileId) {
+  return STACK_FIELDS[profileId] ?? STACK_FIELDS.single;
+}
 export const PROFILE_INDEX = Object.fromEntries(PROFILES.map((p, i) => [p.id, i]));
 
 /** Центры символов-кубов в картинке из презентации (замерено по `hero-cubes.png`, % ширины). */
@@ -131,19 +165,31 @@ export function initDeploymentProfile() {
   };
 }
 
-/** Применение профиля: подставляет умолчания хранилищ и брокера, язык НЕ трогает. */
+/**
+ * Применение профиля: подставляет умолчания и ГАСИТ то, чего в профиле ещё нет (владелец 2026/**
+ * Применение профиля: подставляет умолчания и НОРМАЛИЗУЕТ скрытые поля (владелец 2026-12-14:
+ * «чем дальше, тем больше настроек»). Single/BudgetCqrs — одна БД (в Budget чтение идёт в отдельную схему),
+ * Cqrs — две БД (могут совпадать), Ceqrs — плюс брокер.
+ */
 export function applyProfile(state, profileId) {
   const p = PROFILES[PROFILE_INDEX[profileId]] ?? PROFILES[0];
+  const visible = new Set(stackFieldsFor(p.id).map((f) => f.key));
   return {
     ...state,
     profile: p.id,
     eventStore: p.defaults.eventStore,
-    readStore: p.defaults.readStore,
-    broker: p.defaults.broker,
+    readStore: visible.has("readStore") ? p.defaults.readStore : p.defaults.readStore,
+    broker: visible.has("broker") ? p.defaults.broker : p.defaults.broker,
   };
 }
 
-/** Отличается ли комбинация от умолчаний профиля. */
+/** Описание того, откуда читаются представления, когда отдельной БД нет. */
+export function readStoreRelation(state) {
+  const p = PROFILES[PROFILE_INDEX[state.profile]] ?? PROFILES[0];
+  if (p.id === "single") return `та же БД ${state.eventStore} (без отдельной схемы)`;
+  if (p.id === "budget") return `та же БД ${state.eventStore}, отдельная схема ReadModel`;
+  return state.readStore;
+}
 export function isCustomCombination(state) {
   const p = PROFILES[PROFILE_INDEX[state.profile]] ?? PROFILES[0];
   return (
@@ -162,18 +208,19 @@ export function deploymentsOf(state) {
 /** Конфигурация «на выходе»: роли процессов + фактические стеки. */
 export function configPreview(state) {
   const p = PROFILES[PROFILE_INDEX[state.profile]] ?? PROFILES[0];
+  const visible = new Set(stackFieldsFor(p.id).map((f) => f.key));
   const lines = [
     ...p.env,
     `AggregateStore: ${state.eventStore}`,
-    `ReadStore: ${state.readStore}`,
-    `Broker: ${state.broker}`,
+    ...(visible.has("readStore")
+      ? [`ReadStore: ${state.readStore}`]
+      : [`ReadStore: ${readStoreRelation(state)}`]),
+    ...(visible.has("broker") ? [`Broker: ${state.broker}`] : []),
     `Stack: ${state.language}`,
   ];
   if (isCustomCombination(state)) lines.push("# нестандартная комбинация: стеки отличаются от умолчаний профиля");
   return lines;
 }
-
-/** Подпись профиля: имя + то, что написано на слайде профиля. */
 export function profileCaption(profileId) {
   const p = PROFILES[PROFILE_INDEX[profileId]] ?? PROFILES[0];
   return `${p.name} — ${p.slideTitle}`;

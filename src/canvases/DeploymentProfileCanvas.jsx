@@ -11,6 +11,8 @@ import {
   isCustomCombination,
   configPreview,
   profileCaption,
+  stackFieldsFor,
+  readStoreRelation,
 } from "../lib/deployment-profile";
 
 /* Символы профилей — вырезаны из презентации (владелец: «символы не такие как в презе… хотел бы
@@ -78,7 +80,7 @@ export default function DeploymentProfileCanvas({ data, setData }) {
         <div className="h-px bg-slate-600/60 my-3 w-1/2" />
 
         {/* символы профилей — картинка из презентации */}
-        <img src={heroCubes} alt="Четыре профиля развёртывания" className="w-full select-none pointer-events-none" style={{ marginLeft: "-20px", marginRight: "-20px", width: "calc(100% + 40px)" }} data-hero-cubes />
+        <img src={heroCubes} alt="Четыре профиля развёртывания" className="w-full select-none pointer-events-none" data-hero-cubes />
 
         {/* ось со стрелкой: ползунок едет по ней, насечки — под центрами кубов */}
         <div className="relative h-[104px] mt-1" data-slider-axis>
@@ -120,12 +122,13 @@ export default function DeploymentProfileCanvas({ data, setData }) {
             }}
             className="absolute inset-x-0 top-3 h-9 cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-indigo-400/60 rounded"
           >
-            <span
-              className="absolute top-5 -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-white border-[3px] border-indigo-400 shadow-[0_0_0_5px_rgba(99,102,241,.28)] transition-all duration-300"
-              style={{ left: `${CUBE_CENTERS_PCT[activeIndex]}%` }}
-              data-profile-thumb
-            />
-          </div>          {/* имя активного профиля — пузырёк над thumb */}
+
+          </div>          {/* thumb — ровно в центре линии оси: линия top-5 (20px) высотой 2px => центр 21px */}
+          <span
+            className="absolute top-[21px] -translate-y-1/2 -translate-x-1/2 w-5 h-5 rounded-full bg-white border-[3px] border-indigo-400 shadow-[0_0_0_5px_rgba(99,102,241,.28)] transition-all duration-300 pointer-events-none"
+            style={{ left: `${CUBE_CENTERS_PCT[activeIndex]}%` }}
+            data-profile-thumb
+          />          {/* имя активного профиля — пузырёк над thumb */}
           <div
             className="absolute -top-3 -translate-x-1/2 transition-all duration-300 text-[11px] font-semibold text-white bg-indigo-500/90 rounded px-2 py-0.5 whitespace-nowrap"
             style={{ left: `${CUBE_CENTERS_PCT[activeIndex]}%` }}
@@ -148,7 +151,7 @@ export default function DeploymentProfileCanvas({ data, setData }) {
               <span className="block text-[11px] leading-tight">{p.axis}</span>
             </button>
           ))}
-          <div className="absolute left-0 top-[26px] text-[11px] text-slate-500">Рост нагрузки →</div>
+          <div className="absolute left-0 top-0 text-[11px] text-slate-500">Рост нагрузки →</div>
         </div>
       </div>
 
@@ -180,32 +183,47 @@ export default function DeploymentProfileCanvas({ data, setData }) {
           </div>
         </Section>
 
-        <Section title="Стек" color="indigo" hint="профиль не зависит от стека">
+        <Section title="Стек" color="indigo" hint="чем дальше по оси, тем больше настроек">
           <div className="grid grid-cols-1 gap-3 text-sm">
-            <label className="grid grid-cols-[1fr_auto] items-center gap-2">
-              <span className="text-slate-600">Язык</span>
-              <select data-stack="language" className="border border-slate-300 rounded px-2 py-1" value={data.language} onChange={(e) => set("language")(e.target.value)}>
-                {LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
-              </select>
-            </label>
-            <label className="grid grid-cols-[1fr_auto] items-center gap-2">
-              <span className="text-slate-600">Агрегаты и события</span>
-              <select data-stack="eventStore" className="border border-slate-300 rounded px-2 py-1" value={data.eventStore} onChange={(e) => set("eventStore")(e.target.value)}>
-                {EVENT_STORES.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-            </label>
-            <label className="grid grid-cols-[1fr_auto] items-center gap-2">
-              <span className="text-slate-600">Материализованные представления</span>
-              <select data-stack="readStore" className="border border-slate-300 rounded px-2 py-1" value={data.readStore} onChange={(e) => set("readStore")(e.target.value)}>
-                {READ_STORES.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-            </label>
-            <label className="grid grid-cols-[1fr_auto] items-center gap-2">
-              <span className="text-slate-600">Брокер событий</span>
-              <select data-stack="broker" className="border border-slate-300 rounded px-2 py-1" value={data.broker} onChange={(e) => set("broker")(e.target.value)}>
-                {BROKERS.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-            </label>
+            {stackFieldsFor(active.id).map((f) => (
+              <div key={f.key}>
+                <label className="grid grid-cols-[1fr_auto] items-center gap-2">
+                  <span className="text-slate-600">{f.label}</span>
+                  {f.key === "language" && (
+                    <select data-stack="language" className="border border-slate-300 rounded px-2 py-1" value={data.language} onChange={(e) => set("language")(e.target.value)}>
+                      {LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
+                    </select>
+                  )}
+                  {f.key === "eventStore" && (
+                    <select data-stack="eventStore" className="border border-slate-300 rounded px-2 py-1" value={data.eventStore} onChange={(e) => set("eventStore")(e.target.value)}>
+                      {EVENT_STORES.map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  )}
+                  {f.key === "readStore" && (
+                    <select data-stack="readStore" className="border border-slate-300 rounded px-2 py-1" value={data.readStore} onChange={(e) => set("readStore")(e.target.value)}>
+                      {READ_STORES.map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  )}
+                  {f.key === "broker" && (
+                    <select data-stack="broker" className="border border-slate-300 rounded px-2 py-1" value={data.broker} onChange={(e) => set("broker")(e.target.value)}>
+                      {BROKERS.map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  )}
+                </label>
+                {f.hint && <div className="text-[11px] text-slate-400 mt-0.5">{f.hint}</div>}
+              </div>
+            ))}
+            {/* когда отдельной БД представлений нет — показываем, откуда читаем, текстом */}
+            {!stackFieldsFor(active.id).some((f) => f.key === "readStore") && (
+              <div className="text-xs text-slate-500" data-read-store-note>
+                Представления читаются из: <span className="font-medium text-slate-700">{readStoreRelation(data)}</span>
+              </div>
+            )}
+            {!stackFieldsFor(active.id).some((f) => f.key === "broker") && (
+              <div className="text-xs text-slate-500" data-broker-note>
+                Брокер событий: <span className="font-medium text-slate-700">{active.defaults.broker}</span> — в этом профиле не настраивается
+              </div>
+            )}
           </div>
           {custom && (
             <div className="mt-3 text-xs px-2 py-1.5 rounded bg-amber-50 text-amber-800 border-l-2 border-amber-400" data-profile-custom>
@@ -215,7 +233,6 @@ export default function DeploymentProfileCanvas({ data, setData }) {
           )}
         </Section>
       </div>
-
       <Section title="Что получится на выходе" color="indigo" hint="те же ключи, что в навыке edm-net">
         <pre data-profile-config className="m-0 bg-slate-900 text-slate-200 rounded-lg p-3 text-xs leading-relaxed overflow-auto">
 {configPreview(data).map((l) => (l.startsWith("#") ? `# ${l.slice(1).trim()}` : l)).join("\n")}
