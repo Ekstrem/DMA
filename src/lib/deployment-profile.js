@@ -12,6 +12,22 @@
  *  - описание профиля — то, что на слайде профиля (сценарий применения), а не лимиты Kubernetes.
  */
 
+/**
+ * КЛАССИФИКАЦИЯ ПРАВОК ПРОФИЛЯ — решение @AR (AR-004, `0-deployment-profile-contract.md`, Loop 4842873):
+ * правка `profile`/`language`/`eventStore`/`readStore`/`broker` — **КАНОНИЧЕСКАЯ**: MINOR + revision,
+ * НЕ аннотация. Аннотации по ADR-005 §3 — только `sourceFields` + `verification`.
+ * Следствие: прибор, считающий профиль аннотацией, даёт ЛОЖНЫЙ ЗЕЛЁНЫЙ — при правке профиля оси обязаны
+ * вырасти, и проверять надо ОБА класса раздельно (как уже сделано для Command: sourceFields vs uriName).
+ */
+export const CANONICAL_PROFILE_FIELDS = ["profile", "language", "eventStore", "readStore", "broker"];
+
+/** Поля-аннотации: их правка двигает ТОЛЬКО sourceFieldsHash, не modelEdition/revision (ADR-005 §3). */
+export const ANNOTATION_FIELDS = ["sourceFields", "verification"];
+
+/** Является ли правка поля канонической (обязана поднять MINOR + revision). */
+export function isCanonicalField(field) {
+  return CANONICAL_PROFILE_FIELDS.includes(field);
+}
 /** Язык — обычный выбор, без ярлыков (владелец 2026-12-14). */
 export const LANGUAGES = ["Rust", ".NET", "Go", "Kotlin"];
 
