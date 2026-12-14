@@ -46,14 +46,15 @@ test("контур: /metrics — формат, семейства, рост сч
 
   // рост: один GET списка, потом повторный снимок метрик
   const route = "/api/v1/bounded-contexts";
-  const cBefore = parseCounter(before, route);
+  // ряда может ещё не быть (первый запрос к маршруту или рестарт пода) — это 0, а не ошибка;
+  // важно, что ПОСЛЕ запроса счётчик есть и вырос относительно значения ДО
+  const cBefore = parseCounter(before, route) ?? 0;
   const list = await request.get(`${apiBase}/bounded-contexts?page=1&pageSize=1`);
   expect(list.status(), "GET списка").toBe(200);
   const after = await (await request.get(metricsUrl)).text();
   const cAfter = parseCounter(after, route);
   console.log(`http_requests_total route=${route}: ${cBefore} → ${cAfter}`);
-  expect(cBefore, "счётчик до").not.toBeNull();
-  expect(cAfter, "счётчик после").not.toBeNull();
+  expect(cAfter, "счётчик после должен существовать").not.toBeNull();
   expect(cAfter, "счётчик должен вырасти").toBeGreaterThan(cBefore);
 
   // digest НЕ "unknown" — критерий MRD-016; до фикса @MRD ожидаемо красный
