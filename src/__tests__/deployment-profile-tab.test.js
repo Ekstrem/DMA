@@ -17,6 +17,7 @@ import { TAB_ORDER } from "../lib/registry-flow.js";
 import {
   PROFILES, LANGUAGES, EVENT_STORES, READ_STORES, BROKERS, CUBE_CENTERS_PCT,
   initDeploymentProfile, applyProfile, isCustomCombination, configPreview, profileCaption,
+  stackFieldsFor, readStoreRelation, STACK_FIELDS,
 } from "../lib/deployment-profile.js";
 
 const APP = readFileSync(new URL("../App.jsx", import.meta.url), "utf8");
@@ -102,5 +103,48 @@ describe("Вкладка 6: ползунок на оси", () => {
     expect(CANVAS).toMatch(/data-profile-bubble/);
     // стрелка нарисована у правого конца оси
     expect(CANVAS).toMatch(/border-l-\[9px\] border-l-slate-300/);
+  });
+});
+describe("Вкладка 6: набор настроек растёт с профилем (владелец 2026-12-14)", () => {
+  it("Single — только язык и одна БД", () => {
+    const keys = stackFieldsFor("single").map((f) => f.key);
+    expect(keys).toEqual(["language", "eventStore"]);
+  });
+
+  it("BudgetCqrs — то же, но чтение из отдельной схемы той же БД", () => {
+    const keys = stackFieldsFor("budget").map((f) => f.key);
+    expect(keys).toEqual(["language", "eventStore"]);
+    const s = applyProfile(initDeploymentProfile(), "budget");
+    expect(readStoreRelation(s)).toMatch(/та же БД PostgreSQL, отдельная схема ReadModel/);
+  });
+
+  it("Cqrs — появляется деление: БД агрегатов/событий и БД представлений", () => {
+    const keys = stackFieldsFor("cqrs").map((f) => f.key);
+    expect(keys).toEqual(["language", "eventStore", "readStore"]);
+    // «может быть одна» — допустимый выбор той же БД
+    const s = { ...applyProfile(initDeploymentProfile(), "cqrs"), readStore: "PostgreSQL · отдельная БД" };
+    expect(configPreview(s).join("\n")).toMatch(/ReadStore: PostgreSQL · отдельная БД/);
+  });
+
+  it("Ceqrs — к предыдущему добавляется брокер (Kafka или Postgres)", () => {
+    const keys = stackFieldsFor("ceqrs").map((f) => f.key);
+    expect(keys).toEqual(["language", "eventStore", "readStore", "broker"]);
+    expect(BROKERS).toEqual(["InMemory", "Postgres", "Kafka"]);
+    const s = applyProfile(initDeploymentProfile(), "ceqrs");
+    expect(s.broker).toBe("Kafka");
+  });
+
+  it("скрытые настройки не попадают в конфиг как выбор: Single печатает отношение, а не селектор", () => {
+    const s = applyProfile(initDeploymentProfile(), "single");
+    const out = configPreview(s).join("\n");
+    expect(out).toMatch(/ReadStore: та же БД PostgreSQL \(без отдельной схемы\)/);
+    expect(out).not.toMatch(/^Broker:/m); // в Single брокер не настраивается
+    expect(Object.keys(STACK_FIELDS)).toEqual(["single", "budget", "cqrs", "ceqrs"]);
+  });
+
+  it("МУТАЦИЯ: thumb стоит в центре линии оси (top-[21px] при линии top-5 h-[2px])", () => {
+    expect(CANVAS).toMatch(/data-profile-thumb/);
+    expect(CANVAS).toMatch(/top-\[21px\][^"]*rounded-full/);
+    expect(CANVAS).toMatch(/absolute top-5 h-\[2px\]/);
   });
 });
