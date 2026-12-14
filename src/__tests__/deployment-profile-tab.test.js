@@ -15,7 +15,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { TAB_ORDER } from "../lib/registry-flow.js";
 import {
-  PROFILES, LANGUAGES, EVENT_STORES, READ_STORES, BROKERS,
+  PROFILES, LANGUAGES, EVENT_STORES, READ_STORES, BROKERS, CUBE_CENTERS_PCT,
   initDeploymentProfile, applyProfile, isCustomCombination, configPreview, profileCaption,
 } from "../lib/deployment-profile.js";
 
@@ -26,7 +26,7 @@ describe("Вкладка 6: интеграция во фронт", () => {
   it("профиль есть в порядке вкладок и в метаданных", () => {
     expect(TAB_ORDER).toContain("prof");
     expect(TAB_ORDER.indexOf("prof")).toBe(6);
-    expect(APP).toMatch(/prof:\s*\{\s*label:\s*"6\.\s*Профиль"/);
+    expect(APP).toMatch(/prof:\s*\{\s*label:\s*"6\.\s*Профиль развёртывания"/);
     expect(APP).toMatch(/\{tab === "prof" && \(/);
     expect(APP).toMatch(/<DeploymentProfileCanvas data=\{prof\} setData=\{setProf\} \/>/);
   });
@@ -36,13 +36,13 @@ describe("Вкладка 6: картинка с названием", () => {
   it("под картинкой профиля печатается имя и число процессов", () => {
     expect(CANVAS).toMatch(/data-profile-picture/);
     expect(CANVAS).toMatch(/data-profile-picture-caption/);
-    expect(profileCaption("ceqrs")).toBe("Ceqrs — 3 процесса (Command / Event / Query)");
+    expect(profileCaption("ceqrs")).toBe("Ceqrs — Авангардная архитектура для бескомпромиссной нагрузки");
   });
 });
 
 describe("Вкладка 6: язык и три стека", () => {
-  it("язык — обычный выбор без ярлыков", () => {
-    expect(LANGUAGES).toEqual(["Rust", ".NET", "Go"]);
+  it("язык — обычный выбор без ярлыков, включая Kotlin", () => {
+    expect(LANGUAGES).toEqual(["Rust", ".NET", "Go", "Kotlin"]);
     expect(CANVAS).not.toMatch(/легаси/i);
   });
 
@@ -82,24 +82,25 @@ describe("Вкладка 6: ползунок на оси", () => {
     expect(PROFILES).toHaveLength(4);
     expect(CANVAS).toMatch(/data-slider-axis/);
     expect(CANVAS).toMatch(/data-profile-slider/);
-    expect(CANVAS).toMatch(/type="range"/);
-    // дорожка-ось и заливка прогресса
-    expect(CANVAS).toMatch(/activeIndex \/ \(PROFILES\.length - 1\)/);
+    // заливка прогресса считается от центров кубов презентации
+    expect(CANVAS).toMatch(/progressPct/);
   });
 
-  it("МУТАЦИЯ: центры кубов РАВНОМЕРНЫ — иначе thumb (линейный) не совпадёт с насечками", () => {
-    const m = CANVAS.match(/const SLOTS = \[([^\]]+)\]/);
-    expect(m, "SLOTS не найдены").toBeTruthy();
-    const xs = m[1].split(",").map((s) => Number(s.trim()));
-    expect(xs).toHaveLength(4);
-    const gaps = xs.slice(1).map((x, i) => x - xs[i]);
-    expect(new Set(gaps).size, `шаг неравномерный: ${gaps.join(",")}`).toBe(1);
+  it("МУТАЦИЯ: thumb привязан к центрам кубов ИЗ ПРЕЗЕНТАЦИИ (они неравномерны — range бы разъехался)", () => {
+    expect(CUBE_CENTERS_PCT).toHaveLength(4);
+    // монотонно возрастают и именно так стоят в картинке презентации
+    expect([...CUBE_CENTERS_PCT].sort((a, b) => a - b)).toEqual(CUBE_CENTERS_PCT);
+    expect(CANVAS).toMatch(/CUBE_CENTERS_PCT\[activeIndex\]/);
+    expect(CANVAS).toMatch(/data-profile-thumb/);
+    // это НЕ input[type=range]: линейный ход не совпал бы с неравномерными кубами
+    expect(CANVAS).not.toMatch(/data-profile-slider[\\s\\S]{0,200}type="range"/);
   });
 
-  it("ползунок натянут на ту же геометрию, что ось (left/right от AXIS_*_PCT)", () => {
-    const slider = CANVAS.slice(CANVAS.indexOf("data-profile-slider"), CANVAS.indexOf("data-profile-slider") + 1800);
-    expect(slider).toMatch(/left: `\$\{AXIS_LEFT_PCT\}%`/);
-    expect(slider).toMatch(/right: `\$\{AXIS_RIGHT_PCT\}%`/);
-    expect(CANVAS).toMatch(/data-profile-bubble/); // имя профиля едет вместе с ползунком
+  it("ползунок едет по оси со стрелкой, имя профиля — в пузырьке над ним", () => {
+    expect(CANVAS).toMatch(/data-slider-axis/);
+    expect(CANVAS).toMatch(/left: `\$\{AXIS_FROM_PCT\}%`, right: `\$\{100 - AXIS_TO_PCT\}%`/);
+    expect(CANVAS).toMatch(/data-profile-bubble/);
+    // стрелка нарисована у правого конца оси
+    expect(CANVAS).toMatch(/border-l-\[9px\] border-l-slate-300/);
   });
 });
