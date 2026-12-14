@@ -130,7 +130,7 @@ describe("вкладка 0 — базовый поток (демо-режим)",
   });
 
   it("канонический порядок: 4 = Query API, 5 = MV", () => {
-    expect(TAB_ORDER).toEqual(["ctx", "bc", "agg", "cmd", "query", "mv"]);
+    expect(TAB_ORDER).toEqual(["ctx", "bc", "agg", "cmd", "query", "mv", "prof"]); // 6 = профиль развёртывания
   });
 
   it("источник в форме CanvasListResponse: total полный после фильтра, не размер страницы", async () => {

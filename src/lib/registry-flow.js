@@ -41,7 +41,7 @@ export function emptyCanvasStates(contextName = "") {
 export const INITIAL_TAB = "ctx";
 
 /** Канонический порядок вкладок: 0 Контекст, 1 BCC, 2 ADC, 3 Command, 4 Query, 5 MV. */
-export const TAB_ORDER = ["ctx", "bc", "agg", "cmd", "query", "mv"];
+export const TAB_ORDER = ["ctx", "bc", "agg", "cmd", "query", "mv", "prof"];
 
 const EXPORT_KEYS = ["bc", "agg", "cmd", "query", "mv"];
 
