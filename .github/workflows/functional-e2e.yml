@@ -50,7 +50,7 @@ jobs:
           test -s dist-functional/index.html
 
   lab-e2e:
-    # Never run against PRs or arbitrary refs. dtf-test-ci settings are branch-scoped.
+    # Never run against PRs or arbitrary refs. The SSH identity is independently limited at the bastion to the dtf-test relay.
     if: github.repository == 'Ekstrem/DMA' && github.ref == 'refs/heads/ci/fe029-functional'
     needs: build
     runs-on: ubuntu-latest
@@ -62,11 +62,11 @@ jobs:
           persist-credentials: false
       - name: Open restricted SSH link and check the exact dtf-test API
         env:
-          DTF_TEST_SSH_HOST: ${{ vars.DTF_TEST_SSH_HOST }}
-          DTF_TEST_SSH_PORT: ${{ vars.DTF_TEST_SSH_PORT }}
-          DTF_TEST_SSH_USER: ${{ vars.DTF_TEST_SSH_USER }}
+          DTF_TEST_SSH_HOST: ${{ vars.DTF_TEST_SSH_HOST || secrets.DTF_TEST_SSH_HOST }}
+          DTF_TEST_SSH_PORT: ${{ vars.DTF_TEST_SSH_PORT || secrets.DTF_TEST_SSH_PORT }}
+          DTF_TEST_SSH_USER: ${{ vars.DTF_TEST_SSH_USER || secrets.DTF_TEST_SSH_USER }}
           DTF_TEST_SSH_KEY: ${{ secrets.DTF_TEST_SSH_KEY }}
-          DTF_TEST_SSH_KNOWN_HOSTS: ${{ vars.DTF_TEST_SSH_KNOWN_HOSTS }}
+          DTF_TEST_SSH_KNOWN_HOSTS: ${{ vars.DTF_TEST_SSH_KNOWN_HOSTS || secrets.DTF_TEST_SSH_KNOWN_HOSTS }}
         run: bash e2e/ci/open-test-ssh.sh
       - uses: actions/setup-node@v4
         with:
