@@ -110,22 +110,34 @@ export async function withDeadline(signal, operation) {
   }
 }
 
-/** URL comes from delivery; credentials come only from the in-memory login adapter. */
-export function createLiveDmaReader({ apiOrigin, getAccessToken, request = globalThis.fetch } = {}) {
-  const origin = httpsOrigin(apiOrigin);
+/** The normal entry always requires HTTPS and an in-memory user token. */
+export function liveTransport({ apiOrigin, getAccessToken, request = globalThis.fetch } = {}) {
+  return {
+    origin: httpsOrigin(apiOrigin), request,
+    async authorize() {
+      const token = await getAccessToken?.();
+      return hasText(token) && !/\s/.test(token) ? { Authorization: `Bearer ${token}` } : null;
+    },
+  };
+}
 
+export function createLiveDmaReader(options) {
+  return readerForTransport(liveTransport(options));
+}
+
+export function readerForTransport({ origin, authorize, request }) {
   function get(path, signal) {
     if (!origin) throw new LiveReadError("Рабочий HTTPS-адрес DMA не настроен.");
     return withDeadline(signal, async (active) => {
-      let token;
-      try { token = await getAccessToken?.(); }
+      let auth;
+      try { auth = await authorize(); }
       catch { throw new LiveReadError("Не удалось подтвердить вход в DMA.", 401); }
       active.throwIfAborted();
-      if (!hasText(token)) throw new LiveReadError("Для чтения нужен штатный вход владельца.", 401);
+      if (!auth) throw new LiveReadError("Для чтения нужен штатный вход владельца.", 401);
       let response;
       try {
         response = await request(`${origin}${path}`, {
-          method: "GET", headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
+          method: "GET", headers: { Accept: "application/json", ...auth },
           credentials: "omit", redirect: "error", cache: "no-store", signal: active,
         });
       } catch {

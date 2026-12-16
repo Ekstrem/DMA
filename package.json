@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:functional": "node scripts/build-functional.mjs",
     "preview": "vite preview",
     "snapshot": "node scripts/snapshot.mjs",
     "check:sections-snapshot": "node scripts/check-sections-snapshot.mjs",

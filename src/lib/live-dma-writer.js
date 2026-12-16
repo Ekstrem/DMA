@@ -1,4 +1,4 @@
-import { collection, documentId, httpsOrigin, matchesContext, withDeadline } from "./live-dma-reader.js";
+import { collection, documentId, liveTransport, matchesContext, withDeadline } from "./live-dma-reader.js";
 import { draftFields, equal, matchesDraft, sameModel, WriteError } from "./live-dma-payload.js";
 import { isSemVer } from "./cmd-api.js";
 
@@ -155,8 +155,11 @@ async function preflight(reader, kind, action, state, original, bcc, reason, sig
   return { body, path, parent };
 }
 
-export function createLiveDmaWriter({ apiOrigin, getAccessToken, canWrite, reader, request = globalThis.fetch } = {}) {
-  const origin = httpsOrigin(apiOrigin);
+export function createLiveDmaWriter(options = {}) {
+  return writerForTransport(liveTransport(options), options.reader, options.canWrite);
+}
+
+export function writerForTransport({ origin, authorize, request }, reader, canWrite) {
   const uncertain = new WeakSet();
   let busy = false;
 
@@ -172,18 +175,18 @@ export function createLiveDmaWriter({ apiOrigin, getAccessToken, canWrite, reade
     try {
       collection(kind);
       signal?.throwIfAborted();
-      const token = await withDeadline(signal, async () => {
-        try { return await getAccessToken?.(); } catch { throw rejection(401); }
+      const auth = await withDeadline(signal, async () => {
+        try { return await authorize(); } catch { throw rejection(401); }
       });
       signal?.throwIfAborted();
-      if (!hasText(token) || /\s/.test(token)) throw rejection(401);
+      if (!auth) throw rejection(401);
       const { body, path, parent } = await preflight(reader, kind, action, state, original, bcc, reason, signal);
       const json = JSON.stringify(body);
       const receipt = await withDeadline(signal, async (active) => {
         active.throwIfAborted();
         sent = true;
         const response = await request(origin + path, {
-          method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json", ...auth },
           body: json, credentials: "omit", redirect: "error", cache: "no-store", signal: active,
         });
         if ([400, 401, 403, 404, 409, 422, 429].includes(response.status)) {
