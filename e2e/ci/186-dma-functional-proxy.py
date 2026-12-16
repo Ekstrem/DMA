@@ -3,9 +3,7 @@
 
 import argparse
 from dataclasses import dataclass
-from functools import partial
 from http.client import HTTPConnection, HTTPException
-import ipaddress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -20,8 +18,8 @@ from urllib.parse import parse_qsl, urlencode
 BIND = ("127.0.0.1", 4173)
 HOST = f"{BIND[0]}:{BIND[1]}"
 ORIGIN = f"http://{HOST}"
-# This address is a fixture only. Server startup requires operator configuration.
-UPSTREAM = ("192.0.2.1", 30080)
+# The only upstream is the job's pinned SSH forward; no browser-configurable destination.
+UPSTREAM = ("127.0.0.1", 43080)
 COLLECTIONS = frozenset((
     "/api/v1/bounded-contexts", "/api/v1/aggregate-designs", "/api/v1/command-apis",
     "/api/v1/query-apis", "/api/v1/materialized-views",
@@ -142,17 +140,9 @@ def upstream_response(response):
     return Response(response.status, body, content_type, tuple(selected))
 
 
-def lab_endpoint(value):
-    ip = ipaddress.IPv4Address(value)
-    if not any(ip in ipaddress.IPv4Network(cidr) for cidr in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16')):
-        raise ValueError('not an RFC1918 lab address')
-    return str(ip), 30080
-
-
-def send_upstream(method, target, body, *, upstream=UPSTREAM):
-    # Numeric LAN address fixed at startup; never supplied by a browser/request.
+def send_upstream(method, target, body):
     # No proxy environment, redirect, auth, cookie, forwarding header or retry.
-    connection = HTTPConnection(*upstream, timeout=UPSTREAM_TIMEOUT)
+    connection = HTTPConnection(*UPSTREAM, timeout=UPSTREAM_TIMEOUT)
     timer = None
     headers = {"Accept": "application/json", "Accept-Encoding": "identity", "Connection": "close"}
     if method == "POST":
@@ -397,10 +387,6 @@ def main():
         root = dist_root(args.dist_dir)
     except (OSError, RuntimeError, Refuse, ValueError):
         parser.error("Expected the real dist-functional directory with a readable index.html")
-    try:
-        upstream = lab_endpoint(os.environ.get('DTF_FUNCTIONAL_API_IP', ''))
-    except ValueError:
-        parser.error('DTF_FUNCTIONAL_API_IP must be a provisioned numeric private lab address')
     draft = None
     if args.allow_bcc_save:
         try:
@@ -410,7 +396,7 @@ def main():
         except ValueError:
             parser.error("Invalid or missing independent BCC Save approval")
     try:
-        with Server(FunctionalProxy(root, sender=partial(send_upstream, upstream=upstream), draft=draft)) as server:
+        with Server(FunctionalProxy(root, draft=draft)) as server:
             print(f"dtf-test functional proxy ready: {ORIGIN}/DMA/ ({'one BCC Save' if draft else 'read only'})", flush=True)
             server.serve_forever()
     except KeyboardInterrupt:

@@ -39,6 +39,7 @@ jobs:
       - name: Validate proxy and Playwright harness without network calls to test APIs
         run: |
           bash -n e2e/ci/187-dma-functional-ci.sh
+          bash -n e2e/ci/open-test-ssh.sh
           python3 -B e2e/ci/186-test-dma-functional-proxy.py
           node --check e2e/fe029-functional.config.mjs
           node --check e2e/fe029-functional.spec.mjs
@@ -47,30 +48,41 @@ jobs:
           npm ci --include=dev --ignore-scripts --no-audit --no-fund
           npm run build:functional
           test -s dist-functional/index.html
-      - name: Report test scope
-        env:
-          LAB_ENABLED: ${{ vars.DTF_FUNCTIONAL_LAB_ENABLED }}
-        run: |
-          echo 'Build and proxy tests only. Browser acceptance is reported separately by the lab-e2e job.' >> "$GITHUB_STEP_SUMMARY"
-          if [ "$LAB_ENABLED" != 'true' ]; then
-            echo 'Real browser e2e NOT TESTED: isolated lab runner not enrolled/enabled.' >> "$GITHUB_STEP_SUMMARY"
-            echo '::notice::Real browser e2e NOT TESTED: isolated lab runner not enrolled/enabled.'
-          fi
 
   lab-e2e:
-    # Enable only after the single-use runner is isolated from other workloads and production.
-    # The environment may allow only the trusted branch. Do not mount lab credentials or allow PR jobs.
-    if: github.repository == 'Ekstrem/DMA' && github.ref == 'refs/heads/ci/fe029-functional' && vars.DTF_FUNCTIONAL_LAB_ENABLED == 'true'
+    # Never run against PRs or arbitrary refs. dtf-test-ci settings are branch-scoped.
+    if: github.repository == 'Ekstrem/DMA' && github.ref == 'refs/heads/ci/fe029-functional'
     needs: build
-    runs-on: [self-hosted, Linux, dtf-test-browser]
+    runs-on: ubuntu-latest
     environment: dtf-test-ci
-    timeout-minutes: 12
-    env:
-      DTF_FUNCTIONAL_API_IP: ${{ vars.DTF_FUNCTIONAL_API_IP }}
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Real browser BCC GET smoke, no Pages or write access
-        shell: bash
+      - name: Open restricted SSH link and check the exact dtf-test API
+        env:
+          DTF_TEST_SSH_HOST: ${{ secrets.DTF_TEST_SSH_HOST }}
+          DTF_TEST_SSH_PORT: ${{ vars.DTF_TEST_SSH_PORT }}
+          DTF_TEST_SSH_USER: ${{ vars.DTF_TEST_SSH_USER }}
+          DTF_TEST_SSH_KEY: ${{ secrets.DTF_TEST_SSH_KEY }}
+          DTF_TEST_SSH_KNOWN_HOSTS: ${{ secrets.DTF_TEST_SSH_KNOWN_HOSTS }}
+          DTF_TEST_SSH_API_IP: ${{ secrets.DTF_TEST_SSH_API_IP }}
+        run: bash e2e/ci/open-test-ssh.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Playwright against real dtf-test API
+        env:
+          DTF_FUNCTIONAL_DRAFT_ID: ${{ vars.DTF_FUNCTIONAL_DRAFT_ID }}
+          DTF_FUNCTIONAL_DRAFT_REVISION: ${{ vars.DTF_FUNCTIONAL_DRAFT_REVISION }}
+          DTF_FUNCTIONAL_DRAFT_HASH: ${{ vars.DTF_FUNCTIONAL_DRAFT_HASH }}
         run: bash e2e/ci/187-dma-functional-ci.sh
+      - name: Close SSH link and remove credentials
+        if: always()
+        run: |
+          if [[ -n "${DTF_SSH_STATE:-}" && "$DTF_SSH_STATE" == "$RUNNER_TEMP"/dtf-test-ssh.* && -d "$DTF_SSH_STATE" && ! -L "$DTF_SSH_STATE" ]]; then
+            ssh -F /dev/null -S "$DTF_SSH_STATE/control" -O exit -- dtf-test >/dev/null 2>&1 || true
+            rm -f -- "$DTF_SSH_STATE/key" "$DTF_SSH_STATE/known_hosts" "$DTF_SSH_STATE/ssh.log"
+            rmdir -- "$DTF_SSH_STATE" || true
+          fi

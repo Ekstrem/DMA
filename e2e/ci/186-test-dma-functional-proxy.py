@@ -276,11 +276,8 @@ class TransportTests(unittest.TestCase):
         self.assertEqual(result.body, b'{"error":"fixture"}')
         self.assertEqual(dict(result.headers), {"ETag": '"1"', "X-Source-Fields-Hash": SOURCE_HASH})
 
-    def test_lab_target_requires_operator_supplied_private_ipv4(self):
-        self.assertEqual(p.lab_endpoint('10.2.3.4'), ('10.2.3.4', 30080))
-        for invalid in ('','127.0.0.1','169.254.169.254','8.8.8.8','https://10.2.3.4','10.2.3.4:30080','lab.test','::1'):
-            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
-                p.lab_endpoint(invalid)
+    def test_lab_target_is_only_the_local_ssh_forward(self):
+        self.assertEqual(p.UPSTREAM, ('127.0.0.1', 43080))
 
     def test_redirect_is_refused_never_retried_or_relayed(self):
         with patch.object(p, "HTTPConnection") as connect, patch.object(p, "deadline"):
