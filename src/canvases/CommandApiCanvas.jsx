@@ -1,7 +1,7 @@
 import { Section, Input, TextArea, DynTable } from "../components";
 import { uriNameError, previewRoutes } from "../lib/cmd-api";
 
-export default function CommandApiCanvas({ data, setData }) {
+export default function CommandApiCanvas({ data, setData, fixedVersion = false }) {
   const set = (key) => (val) => setData({ ...data, [key]: val });
   // FE-023: причина отсутствия эндпоинтов имеет смысл только когда эндпоинтов нет
   const hasEndpoints = (data.endpoints ?? []).some((e) => String(e?.uri ?? "").trim() || String(e?.command ?? "").trim());
@@ -25,7 +25,8 @@ export default function CommandApiCanvas({ data, setData }) {
             />
           </div>
           <div className="w-16 shrink-0">
-            <Input value={data.version} onChange={set("version")} placeholder="v" />
+            <Input value={data.version} onChange={set("version")} placeholder="v" aria-label="Версия API"
+              readOnly={fixedVersion} title={fixedVersion ? "Версия API неизменна. Для другой версии создайте документ." : undefined} />
           </div>
         </div>
         {/*

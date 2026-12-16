@@ -1,68 +1,115 @@
 import { useEffect, useMemo, useState } from "react";
 import { createLiveDmaReader } from "../lib/live-dma-reader";
+import { createLiveDmaWriter } from "../lib/live-dma-writer";
+import { initDeploymentProfile } from "../lib/deployment-profile";
+import DeploymentProfileCanvas from "./DeploymentProfileCanvas";
+import LiveRegistry from "./LiveRegistry";
+import LiveWorkspace from "./LiveWorkspace";
+import LiveRelease from "./LiveRelease";
 
-export default function LiveDma({ apiOrigin, getAccessToken }) {
-  const reader = useMemo(() => createLiveDmaReader({ apiOrigin, getAccessToken }), [apiOrigin, getAccessToken]);
+const build = import.meta.env.VITE_BUILD_SHA || "local";
+const releaseEnabled = import.meta.env.VITE_DMA_ENVIRONMENT === "dtf-test" &&
+  import.meta.env.VITE_DMA_TEST_PORTAL_ORIGIN === window.location.origin &&
+  window.location.protocol === "https:" && !window.location.hostname.endsWith(".github.io");
+
+function SignedIn({ apiOrigin, session, user, onLogout }) {
   const [query, setQuery] = useState("");
-  const [ref, setRef] = useState(null);
-  const [attempt, setAttempt] = useState(0);
-  const [list, setList] = useState(null);
-  const [detail, setDetail] = useState(null);
-
+  const [section, setSection] = useState("bcc");
+  const [selection, setSelection] = useState(null);
+  const [generation, setGeneration] = useState(0);
+  const [toast, setToast] = useState(null);
+  const [profile, setProfile] = useState(initDeploymentProfile);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const { canWrite, name } = user;
+  const reader = useMemo(() => createLiveDmaReader({ apiOrigin, getAccessToken: session.getAccessToken }), [apiOrigin, session]);
+  const writer = useMemo(() => createLiveDmaWriter({ apiOrigin, getAccessToken: session.getAccessToken, reader, canWrite }), [apiOrigin, session, reader, canWrite]);
   useEffect(() => {
-    const request = new globalThis.AbortController();
-    const context = { reader, query, attempt };
-    const timer = setTimeout(() => reader.listBcc({ q: query.trim(), signal: request.signal }).then(
-      (items) => { if (!request.signal.aborted) setList({ ...context, items }); },
-      (error) => { if (!request.signal.aborted) setList({ ...context, error }); },
-    ), query ? 250 : 0);
-    return () => { clearTimeout(timer); request.abort(); };
-  }, [reader, query, attempt]);
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(null), 4200);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  const open = (next, readback) => {
+    setGeneration((n) => n + 1);
+    setSelection(next && { ref: next, readback });
+    setBusy(false);
+  };
+  const back = (apiKind) => {
+    if (apiKind) { setSection(apiKind); setQuery(""); }
+    open(null);
+  };
+  return <>
+    <header className="bg-slate-900 text-white">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-4">
+        <span className="rounded-lg bg-amber-400 px-2 py-1 font-bold text-slate-900">D³</span>
+        <div className="mr-auto"><p className="text-sm font-bold tracking-wide">DDD Discovery Canvas</p>
+          <p className="text-xs text-slate-400">DigiTFactory · live · {build.slice(0, 8)}</p>
+        </div>
+        <button className="text-xs text-slate-200 hover:underline" disabled={busy} onClick={() => setProfileOpen(!profileOpen)}>
+          {profileOpen ? "Вернуться к канвасам" : "6. Профиль развёртывания"}
+        </button>
+        <span className="text-xs text-slate-300">{name && `${name} · `}{canWrite ? "Автор" : "Только чтение"}</span>
+        <button className="rounded-md border border-slate-600 px-3 py-1 text-sm hover:bg-slate-700" disabled={busy}
+          onClick={() => { if (!selection || window.confirm("Выйти из DMA? Несохранённые изменения будут потеряны.")) onLogout(); }}>Выйти</button>
+      </div>
+    </header>
+    <main className="mx-auto max-w-7xl px-4 py-5">
+      {profileOpen && <DeploymentProfileCanvas data={profile} setData={setProfile} />}
+      <div hidden={profileOpen}>
+        {releaseEnabled && selection?.ref.release ? <LiveRelease reader={reader} onBack={back} /> :
+          selection ? <LiveWorkspace key={generation} selection={selection.ref} readback={selection.readback} reader={reader} writer={writer} canWrite={canWrite}
+            onBack={back} onRefresh={open} onBusy={setBusy} showToast={setToast} /> :
+            <LiveRegistry reader={reader} section={section} setSection={setSection} query={query} setQuery={setQuery} canWrite={canWrite}
+              onOpen={({ id, designId, apiVersion, project, name }) => open({ kind: section, id, designId, apiVersion, project, name })}
+              onRelease={releaseEnabled ? () => open({ release: true }) : undefined}
+              onCreate={() => open({ create: true, kind: section })} onRefresh={() => open(null)} generation={generation} />}
+      </div>
+    </main>
+    {toast && <div role="status" className="fixed bottom-6 right-6 z-50 rounded-lg bg-slate-900 px-4 py-3 text-sm text-white shadow-lg">{toast}</div>}
+  </>;
+}
 
+export default function LiveDma({ apiOrigin, session }) {
+  const [auth, setAuth] = useState({ loading: true });
   useEffect(() => {
-    if (!ref) return undefined;
-    const request = new globalThis.AbortController();
-    const context = { reader, ref, attempt };
-    reader.getBcc(ref, { signal: request.signal }).then(
-      (doc) => { if (!request.signal.aborted) setDetail({ ...context, doc }); },
-      (error) => { if (!request.signal.aborted) setDetail({ ...context, error }); },
+    let mounted = true;
+    session.restore().then(
+      (user) => { if (mounted) setAuth({ user }); },
+      (error) => { if (mounted) setAuth({ error }); },
     );
-    return () => request.abort();
-  }, [reader, ref, attempt]);
-
-  const result = list?.reader === reader && list.query === query && list.attempt === attempt ? list : null;
-  const selected = detail?.reader === reader && detail.ref === ref && detail.attempt === attempt ? detail : null;
-  return (
-    <div className="min-h-screen font-sans" data-dma-mode="live">
-      <header className="bg-slate-900 px-4 py-4 text-white"><div className="mx-auto max-w-7xl">DDD Discovery Canvas</div></header>
-      <main className="mx-auto max-w-7xl space-y-4 p-4">
-        <section className="space-y-3 rounded border border-slate-200 bg-white p-4">
-          <h1 className="text-lg font-semibold">Реестр контекстов · live</h1>
-          <div className="flex gap-2">
-            <input aria-label="Поиск контекста" className="flex-1 rounded border p-2" value={query} onChange={(e) => { setRef(null); setQuery(e.target.value); }} />
-            <button type="button" className="rounded border px-3" onClick={() => setAttempt((n) => n + 1)}>Обновить</button>
-          </div>
-          {!result && <p role="status">Читаем реестр…</p>}
-          {result?.error && <p role="alert">{result.error.message}</p>}
-          {result?.items?.length === 0 && <p role="status">{query.trim() ? "По запросу ничего не найдено" : "Реестр пуст"}</p>}
-          {result?.items?.length > 0 && <ul className="divide-y">
-            {result.items.map((item) => <li key={item.id} className="flex items-center justify-between gap-2 py-2">
-              <span>{item.project || "Проект не указан"} · {item.name} · {item.status}</span>
-              <button type="button" className="rounded border px-2 py-1" data-bcc-id={item.id} onClick={() => setRef({ id: item.id, designId: item.designId })}>Выбрать</button>
-            </li>)}
-          </ul>}
-        </section>
-        {ref && <section className="space-y-2 rounded border border-slate-200 bg-white p-4">
-          <h2 className="font-semibold">1. BC Canvas</h2>
-          {!selected && <p role="status">Читаем контекст…</p>}
-          {selected?.error && <p role="alert">{selected.error.message}</p>}
-          {selected?.doc && <>
-            <p data-live-bcc={selected.doc.id}>{selected.doc.name} · {selected.doc.status} · {selected.doc.modelEdition} / {selected.doc.revision}</p>
-            {selected.doc.purpose && <p>{selected.doc.purpose}</p>}
-            <p>Связанные канвасы ещё не проверены.</p>
+    return () => { mounted = false; };
+  }, [session]);
+  useEffect(() => {
+    if (!auth.user) return undefined;
+    let mounted = true;
+    const check = async () => {
+      const token = await session.getAccessToken();
+      if (mounted && !token) setAuth({ error: new Error("Срок действия сессии истёк. Войдите снова.") });
+    };
+    const timer = window.setInterval(check, 15_000);
+    window.addEventListener("focus", check);
+    return () => { mounted = false; window.clearInterval(timer); window.removeEventListener("focus", check); };
+  }, [auth.user, session]);
+  const authenticate = async (action) => {
+    setAuth({ loading: true });
+    try {
+      await session[action]();
+      if (action === "logout") setAuth({ user: null });
+    } catch (error) { setAuth({ error }); }
+  };
+  return <div className="min-h-screen font-sans text-slate-800" data-dma-mode="live" data-build-sha={build}>
+    {auth.user ? <SignedIn apiOrigin={apiOrigin} session={session} user={auth.user} onLogout={() => authenticate("logout")} /> :
+      <main className="mx-auto max-w-md px-4 pt-[15vh]">
+        <section className="dma-card space-y-5 p-7">
+          <div className="flex items-center gap-3"><span className="rounded-lg bg-amber-400 px-3 py-2 font-bold">D³</span>
+            <h1 className="text-xl font-semibold">DDD Discovery Canvas</h1></div>
+          {auth.loading ? <p role="status">Проверяем вход…</p> : <>
+            <p className="text-sm text-slate-600">Войдите, чтобы открыть проекты и канвасы вашей команды.</p>
+            {(auth.error || !apiOrigin) && <p className="dma-error" role="alert">{auth.error?.message || "Рабочий HTTPS-адрес DMA не настроен."}</p>}
+            <button className="dma-primary w-full" onClick={() => authenticate("login")} disabled={!apiOrigin}>Войти</button>
           </>}
-        </section>}
-      </main>
-    </div>
-  );
+        </section>
+        <p className="mt-3 text-center text-xs text-slate-500">DigiTFactory · {build.slice(0, 8)}</p>
+      </main>}
+  </div>;
 }

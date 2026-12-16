@@ -15,6 +15,7 @@
     "check:uri-name-diff": "node scripts/check-uri-name-diff.mjs",
     "check:uri-name-route": "node scripts/check-uri-name-route.mjs",
     "check:ui-smoke": "node scripts/check-ui-smoke.mjs",
+    "check:live-browser": "node scripts/check-live-browser.mjs",
     "verify:command-matrix": "node scripts/verify-command-matrix.mjs",
     "audit:probes": "node scripts/audit-probes.mjs",
     "check:fixture-versions": "node scripts/check-fixture-versions.mjs",
@@ -32,6 +33,7 @@
   },
   "dependencies": {
     "marked": "^15.0.12",
+    "oauth4webapi": "3.8.9",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"
   },
@@ -43,6 +45,7 @@
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^5.2.0",
     "eslint-plugin-react-refresh": "^0.4.26",
+    "playwright": "1.66.0",
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.17",
     "vite": "^6.0.5",
