@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { KINDS, TAB_LABELS, afterWrite, newSlot, readWorkspace, slotFor } from "../lib/live-workspace";
-import { documentId } from "../lib/live-dma-reader";
+import { KINDS, TAB_LABELS, afterWrite, newSlot, readWorkspace, reloadSlot, slotFor } from "../lib/live-workspace";
+import { documentId, LiveReadError } from "../lib/live-dma-reader";
 import { formBlockers } from "../lib/live-form-state";
 import { bcToMd, aggToMd, cmdToMd, queryToMd, mvToMd } from "../lib/markdown";
 import { downloadMd } from "../lib/download";
@@ -18,7 +18,8 @@ export default function LiveWorkspace({ selection, reader, writer, canWrite, onB
   const root = selection.kind ?? "bcc";
   const [slots, setSlots] = useState(() => verifiedSlots ?? (selection.create ? { [root]: newSlot(root, null) } : {}));
   const [kind, setKind] = useState(root);
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState(null);
+  const busy = operation !== null;
   const pending = useRef(null);
   const current = slots[kind];
   const bcc = slots.bcc?.original ?? null;
@@ -50,26 +51,56 @@ export default function LiveWorkspace({ selection, reader, writer, canWrite, onB
       return { ...prev, [kind]: { ...slot, form, dirty: true, problem: null } };
     });
   };
-  const refresh = () => {
-    if (!busy && (!dirty || discard())) {
-      if (selection.create) onBack();
-      else onRefresh(selection);
+  const run = async (mode, task) => {
+    if (pending.current) return;
+    const controller = new globalThis.AbortController();
+    pending.current = controller;
+    setOperation(mode);
+    onBusy(true);
+    showToast(null);
+    try {
+      await task(controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (mode === "read") {
+        const message = error instanceof LiveReadError ? error.message : "Не удалось прочитать документ.";
+        // A failed read is not permission to discard the local draft or switch IDs.
+        if (current.form) replace({ ...current, locked: true,
+          problem: `${message} Обновление не выполнено. В форме остались прежние данные.` });
+        else replace({ phase: "error", error: { message } });
+      } else {
+        replace({ ...current,
+          locked: error.unknownOutcome || [401, 403, 409, 412].includes(error.status),
+          problem: error.unknownOutcome ? "Результат операции не подтверждён. Не повторяйте запись, сначала проверьте реестр." : error.message,
+        });
+      }
+    } finally {
+      pending.current = null;
+      if (!controller.signal.aborted) { setOperation(null); onBusy(false); }
     }
   };
-  const send = async (action, reason) => {
+  // Only an untouched root may reset all tabs. Pinned sets always reverify atomically.
+  const refreshAll = verifiedSlots || (kind === root && !dirty);
+  const refresh = () => {
+    if (pending.current || !current) return;
+    if (selection.create) { if (!dirty || discard()) onBack(); return; }
+    if (refreshAll) { onRefresh(selection); return; }
+    if (current.dirty && !window.confirm("Заменить изменения на этой вкладке данными сервера? Остальные вкладки не изменятся.")) return;
+    return run("read", async (signal) => {
+      const slot = await reloadSlot(reader, kind, current, bcc, signal);
+      if (!signal.aborted) replace(slot);
+    });
+  };
+  const send = (action, reason) => {
     if (!canWrite || pending.current || current.locked) return;
     const blockers = formBlockers(kind, current.form, action);
     if (kind === "bcc" && KINDS.slice(1).some((k) => slots[k]?.dirty)) {
       blockers.push("Сначала сохраните изменения на других вкладках.");
     }
     if (blockers.length) { replace({ ...current, problem: blockers.join(" · ") }); return; }
-    const controller = new globalThis.AbortController();
-    pending.current = controller;
-    setBusy(true);
-    onBusy(true);
-    try {
-      const saved = await writer.execute({ kind, action, state: current.form, original: current.original, bcc, reason, signal: controller.signal });
-      if (controller.signal.aborted) return;
+    return run("write", async (signal) => {
+      const saved = await writer.execute({ kind, action, state: current.form, original: current.original, bcc, reason, signal });
+      if (signal.aborted) return;
       if (kind === root) {
         // The project's identity may have changed. Invalidate all children before displaying it again.
         onRefresh({ kind, id: documentId(kind, saved), designId: saved.designId, apiVersion: saved.apiVersion,
@@ -78,15 +109,7 @@ export default function LiveWorkspace({ selection, reader, writer, canWrite, onB
         replace(afterWrite(kind, current, saved));
       }
       showToast(`${messages[action]} · ${saved.modelEdition} · rev ${saved.revision}`);
-    } catch (error) {
-      if (!controller.signal.aborted) replace({ ...current,
-        locked: error.unknownOutcome || [401, 403, 409, 412].includes(error.status),
-        problem: error.unknownOutcome ? "Результат операции не подтверждён. Не повторяйте запись, сначала проверьте реестр." : error.message,
-      });
-    } finally {
-      pending.current = null;
-      if (!controller.signal.aborted) { setBusy(false); onBusy(false); }
-    }
+    });
   };
   const download = (key) => {
     const [convert, filename] = exportsByKind[key];
@@ -98,7 +121,10 @@ export default function LiveWorkspace({ selection, reader, writer, canWrite, onB
       <h1 className="min-w-0 flex-1 basis-52 break-words text-base font-semibold">
         {root !== "bcc" ? `Самостоятельный документ · ${TAB_LABELS[root].slice(3)}` : selection.create ? "Новый контекст" : [bcc?.sourceFields?.project ?? bcc?.project, bcc?.name ?? selection.name].filter(Boolean).join(" / ")}
       </h1>
-      {!selection.create && <button className="dma-button" disabled={busy} onClick={refresh}>Обновить</button>}
+      {!selection.create && <button className="dma-button" disabled={busy || !current} onClick={refresh}
+        title={refreshAll ? "Заново загрузить данные" : "Перечитать только эту вкладку"}>
+        {refreshAll ? "Обновить" : "Обновить вкладку"}
+      </button>}
       {current?.form && !current.form._readOnlyReason && <button className="dma-button" onClick={() => download(kind)}>Скачать .md</button>}
       {KINDS.every((key) => slots[key]?.original && !slots[key].form._readOnlyReason) && <button className="dma-button" onClick={() => KINDS.forEach(download)}>Все 5</button>}
     </div>
@@ -113,7 +139,7 @@ export default function LiveWorkspace({ selection, reader, writer, canWrite, onB
         </button>;
       })}
     </nav>
-    <LiveDocument key={kind} kind={kind} slot={current} slots={slots} busy={busy} canWrite={canWrite} reader={reader}
+    <LiveDocument key={kind} kind={kind} slot={current} slots={slots} operation={operation} canWrite={canWrite} reader={reader}
       onCommand={send} onChange={change} onRetry={refresh} showToast={showToast}
       onSelect={(id) => { if (!current.dirty || discard()) replace({ ...slotFor(kind, current.docs, id), incomplete: current.incomplete }); }}
       onNew={() => { if (!current.dirty || discard()) replace(newSlot(kind, bcc, current.docs)); }} />

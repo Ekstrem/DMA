@@ -58,7 +58,7 @@ async function scenario(label, run, author = true) {
   let challenge;
   let nonce;
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("dialog", (dialog) => dialog.accept());
+  page.on("dialog", (dialog) => state.decline ? dialog.dismiss() : dialog.accept());
   await context.route("**/*", async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -99,7 +99,8 @@ async function scenario(label, run, author = true) {
       if (req.method() === "GET") {
         state.reads.push(url.pathname);
         if (state.fail === i) return respond({}, 403);
-        const rows = [...(i === 0 && state.other ? [state.other] : []), ...(doc ? [doc] : [])];
+        const extra = i === 0 ? state.other : i === 1 ? state.otherAggregate : null;
+        const rows = [extra, doc].filter(Boolean);
         if (id) {
           const detail = rows.find((row) => row[ids[i]] === id);
           assert(detail);
@@ -241,10 +242,52 @@ try {
     state.fail = null;
     state.docs[0].purpose = "New publication";
     await page.getByText("Повторить чтение").click();
+    await doc(page, 4).waitFor();
+    await tab(page, "bcc");
+    assert.equal(await draftField(page, 0).inputValue(), "Initial");
+    await page.getByText("Обновить", { exact: true }).click();
     await doc(page, 0).waitFor();
-    assert.equal(await page.getByPlaceholder(/Одно предложение/).inputValue(), "New publication");
+    assert.equal(await draftField(page, 0).inputValue(), "New publication");
     await tab(page, "mv"); await doc(page, 4).waitFor();
     await page.reload(); await page.locator("[data-registry-mode=live]").waitFor();
+    assert.equal(state.writes.length, 0);
+  });
+  await scenario("refresh one of two aggregates without dropping adjacent drafts on error or retry", async (page, state) => {
+    state.otherAggregate = { ...state.docs[1], designId: fixtureId(43), aggregateDesignId: fixtureId(42), aggregateKey: "sibling" };
+    await open(page);
+    await draftField(page, 0).fill("Local context");
+    await tab(page, "mv");
+    await draftField(page, 4).fill("LocalView");
+    await tab(page, "adc");
+    const select = page.getByRole("combobox", { name: "Выбрать документ" });
+    await select.selectOption(fixtureId(1));
+    await draftField(page, 1).fill("Unsaved description");
+    const start = state.traffic.length;
+    const refresh = page.getByRole("button", { name: "Обновить вкладку" });
+    state.decline = true;
+    await refresh.click();
+    assert.equal(state.traffic.length, start);
+    state.decline = false;
+    state.fail = 1;
+    await refresh.click();
+    await doc(page, 1).getByText(/Обновление не выполнено/).waitFor();
+    assert.equal(await draftField(page, 1).inputValue(), "Unsaved description");
+    assert(await page.locator('[data-action="save"]').isDisabled());
+    state.fail = null;
+    Object.assign(state.docs[1], { revision: 2, description: "Updated by colleague", modelEdition: "1.1" });
+    await page.getByText("Перечитать данные").click();
+    await page.locator(`[data-live-document="${fixtureId(1)}"][data-revision="2"]`).waitFor();
+    assert.equal(await select.inputValue(), fixtureId(1));
+    assert.equal(await draftField(page, 1).inputValue(), "Updated by colleague");
+    assert.deepEqual(state.traffic.slice(start), [`GET ${detailPath(1)}`, `GET ${detailPath(1)}`]);
+    await tab(page, "bcc");
+    assert.equal(await draftField(page, 0).inputValue(), "Local context");
+    await refresh.click();
+    await page.locator(`[data-live-document="${fixtureId(0)}"][aria-busy="false"]`).waitFor();
+    assert.equal(await draftField(page, 0).inputValue(), "Initial");
+    await tab(page, "mv");
+    assert.equal(await draftField(page, 4).inputValue(), "LocalView");
+    assert(await page.locator('[data-action="save"]').isEnabled());
     assert.equal(state.writes.length, 0);
   });
   await scenario("all five editors: Save, CAS, exact read-back and reload", async (page, state) => {
@@ -291,8 +334,7 @@ try {
         assertSaveSequence(state, start, i, false);
         const beforeRead = state.traffic.length;
         await error.getByText("Перечитать данные").click();
-        if (i === 1 || i === 4) await tab(page, kind);
-        await doc(page, i).waitFor();
+        await page.locator(`[data-live-document="${fixtureId(i)}"][aria-busy="false"]`).waitFor();
         await error.waitFor({ state: "hidden" });
         assert(state.traffic.slice(beforeRead).includes(`GET ${detailPath(i)}`));
         assert.equal(await field.inputValue(), status === 403 ? initial : "OtherAuthor");

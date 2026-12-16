@@ -42,8 +42,9 @@ function refLabel(kind, doc) {
   return [doc.aggregateKey || doc.name || doc.contextName, doc.apiVersion, doc.status, documentId(kind, doc)].filter(Boolean).join(" · ");
 }
 
-export default function LiveDocument({ kind, slot, slots, canWrite, busy, reader, onSelect, onNew, onCommand, onChange, onRetry, showToast }) {
-  if (!slot) return <p className="dma-card p-5" role="status">Читаем документ…</p>;
+export default function LiveDocument({ kind, slot, slots, canWrite, operation, reader, onSelect, onNew, onCommand, onChange, onRetry, showToast }) {
+  const busy = Boolean(operation);
+  if (!slot || (operation === "read" && !slot.form)) return <p className="dma-card p-5" role="status">Читаем документ…</p>;
   if (slot.phase === "error") return <div className="dma-error" role="alert">
     {slot.error.message} <button className="underline" disabled={busy} onClick={onRetry}>Повторить чтение</button>
   </div>;
@@ -55,7 +56,7 @@ export default function LiveDocument({ kind, slot, slots, canWrite, busy, reader
   const mv = slots.mv;
   return <>
     <section className="dma-card mb-4 space-y-3 p-4" data-live-document={id || undefined} data-revision={original?.revision}
-      data-api-version={original?.apiVersion} data-design-id={original?.designId} data-state={slot.phase}>
+      data-api-version={original?.apiVersion} data-design-id={original?.designId} data-state={slot.phase} aria-busy={busy}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="font-semibold">{TAB_LABELS[kind]}</h2>
         {slot.phase === "choose" && <p className="text-sm text-amber-800">Несколько документов. Выберите точную версию.</p>}
@@ -78,8 +79,8 @@ export default function LiveDocument({ kind, slot, slots, canWrite, busy, reader
       {slot.phase === "absent" && <p role="status" className="text-sm text-slate-600">В реестре нет связанного документа для этого контекста.</p>}
       {form && (!canWrite || form._readOnlyReason || original?.status === "Deprecated" ? <span className="dma-badge">Только чтение</span> :
         <DocActions key={id || "new"} slot={slot} busy={busy} onCommand={onCommand} />)}
-      {busy && <p role="status">Проверяем результат команды…</p>}
-      {slot.problem && <p className="dma-error" role="alert">{slot.problem}{slot.locked && <> <button className="underline" onClick={onRetry}>Перечитать данные</button></>}</p>}
+      {busy && <p role="status">{operation === "read" ? "Обновляем документ…" : "Проверяем результат команды…"}</p>}
+      {!busy && slot.problem && <p className="dma-error" role="alert">{slot.problem}{slot.locked && <> <button className="underline" onClick={onRetry}>Перечитать данные</button></>}</p>}
     </section>
     {form && <LiveForm kind={kind} state={form} setState={onChange} readOnly={!editable} bcc={slots.bcc?.original} showToast={showToast} />}
   </>;
