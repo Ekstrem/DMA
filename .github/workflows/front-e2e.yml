@@ -11,10 +11,8 @@ on:
         description: 'Also Save and reread one fresh disposable dtf-test BCC Draft'
         default: false
         type: boolean
-  push:
-    tags:
-      - 'front-e2e/read/**'
-      - 'front-e2e/write/**'
+  repository_dispatch:
+    types: [dma-front-e2e]
 
 permissions:
   contents: read
@@ -25,9 +23,9 @@ concurrency:
 
 jobs:
   verify:
-    # Use the workflow definition on the default branch (or a CI tag pointing to it),
-    # never the workflow or Playwright sources supplied by the code under test.
-    if: github.repository == 'Ekstrem/DMA' && (github.event_name == 'push' || github.ref_name == github.event.repository.default_branch)
+    # Use the workflow definition on the default branch, never the workflow
+    # or Playwright sources supplied by the code under test.
+    if: github.repository == 'Ekstrem/DMA' && github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -37,16 +35,12 @@ jobs:
       - id: ref
         name: Validate requested SHA and smoke mode
         env:
-          REQUESTED_SHA: ${{ inputs.source_sha }}
-          REQUESTED_WRITE: ${{ inputs.write_smoke }}
+          REQUESTED_SHA: ${{ inputs.source_sha || github.event.client_payload.source_sha }}
+          REQUESTED_WRITE: ${{ inputs.write_smoke || github.event.client_payload.write_smoke || 'false' }}
         run: |
           set -euo pipefail
           case "$GITHUB_EVENT_NAME" in
-            workflow_dispatch) sha=$REQUESTED_SHA; write=${REQUESTED_WRITE:-false} ;;
-            push)
-              [[ "$GITHUB_REF" =~ ^refs/tags/front-e2e/(read|write)/([a-f0-9]{40})/[A-Za-z0-9_.-]+$ ]]
-              mode=${BASH_REMATCH[1]}; sha=${BASH_REMATCH[2]}; write=false
-              if [[ "$mode" == write ]]; then write=true; fi ;;
+            workflow_dispatch|repository_dispatch) sha=$REQUESTED_SHA; write=$REQUESTED_WRITE ;;
             *) exit 1 ;;
           esac
           [[ "$sha" =~ ^[a-f0-9]{40}$ && "$write" =~ ^(true|false)$ ]]
