@@ -147,6 +147,7 @@ def send_upstream(method, target, body):
     headers = {"Accept": "application/json", "Accept-Encoding": "identity", "Connection": "close"}
     if method == "POST":
         headers["Content-Type"] = "application/json"
+        headers["Origin"] = ORIGIN  # known job origin for the second API-only gate; never forwarded from caller
     try:
         connection.connect()
         timer = deadline(connection.sock, UPSTREAM_TIMEOUT)

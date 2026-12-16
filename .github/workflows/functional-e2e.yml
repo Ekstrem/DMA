@@ -62,12 +62,11 @@ jobs:
           persist-credentials: false
       - name: Open restricted SSH link and check the exact dtf-test API
         env:
-          DTF_TEST_SSH_HOST: ${{ secrets.DTF_TEST_SSH_HOST }}
+          DTF_TEST_SSH_HOST: ${{ vars.DTF_TEST_SSH_HOST }}
           DTF_TEST_SSH_PORT: ${{ vars.DTF_TEST_SSH_PORT }}
           DTF_TEST_SSH_USER: ${{ vars.DTF_TEST_SSH_USER }}
           DTF_TEST_SSH_KEY: ${{ secrets.DTF_TEST_SSH_KEY }}
-          DTF_TEST_SSH_KNOWN_HOSTS: ${{ secrets.DTF_TEST_SSH_KNOWN_HOSTS }}
-          DTF_TEST_SSH_API_IP: ${{ secrets.DTF_TEST_SSH_API_IP }}
+          DTF_TEST_SSH_KNOWN_HOSTS: ${{ vars.DTF_TEST_SSH_KNOWN_HOSTS }}
         run: bash e2e/ci/open-test-ssh.sh
       - uses: actions/setup-node@v4
         with:
