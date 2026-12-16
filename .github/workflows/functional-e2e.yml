@@ -1,0 +1,76 @@
+name: DMA functional e2e
+
+on:
+  push:
+    branches: [ci/fe029-functional]
+    paths:
+      - '.github/workflows/functional-e2e.yml'
+      - 'e2e/**'
+      - 'src/**'
+      - 'scripts/**'
+      - 'functional/**'
+      - '*functional*'
+      - 'package*.json'
+      - 'vite.config.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dma-functional-e2e
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'Ekstrem/DMA' && github.ref == 'refs/heads/ci/fe029-functional'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      DMA_FUNCTIONAL_ORIGIN: http://127.0.0.1:4173
+      VITE_BUILD_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Validate proxy and Playwright harness without network calls to test APIs
+        run: |
+          bash -n e2e/ci/187-dma-functional-ci.sh
+          python3 -B e2e/ci/186-test-dma-functional-proxy.py
+          node --check e2e/fe029-functional.config.mjs
+          node --check e2e/fe029-functional.spec.mjs
+      - name: Build test-only DMA
+        run: |
+          npm ci --include=dev --ignore-scripts --no-audit --no-fund
+          npm run build:functional
+          test -s dist-functional/index.html
+      - name: Report test scope
+        env:
+          LAB_ENABLED: ${{ vars.DTF_FUNCTIONAL_LAB_ENABLED }}
+        run: |
+          echo 'Build and proxy tests only. Browser acceptance is reported separately by the lab-e2e job.' >> "$GITHUB_STEP_SUMMARY"
+          if [ "$LAB_ENABLED" != 'true' ]; then
+            echo 'Real browser e2e NOT TESTED: isolated lab runner not enrolled/enabled.' >> "$GITHUB_STEP_SUMMARY"
+            echo '::notice::Real browser e2e NOT TESTED: isolated lab runner not enrolled/enabled.'
+          fi
+
+  lab-e2e:
+    # Enable only after the single-use runner is isolated from other workloads and production.
+    # The environment may allow only the trusted branch. Do not mount lab credentials or allow PR jobs.
+    if: github.repository == 'Ekstrem/DMA' && github.ref == 'refs/heads/ci/fe029-functional' && vars.DTF_FUNCTIONAL_LAB_ENABLED == 'true'
+    needs: build
+    runs-on: [self-hosted, Linux, dtf-test-browser]
+    environment: dtf-test-ci
+    timeout-minutes: 12
+    env:
+      DTF_FUNCTIONAL_API_IP: ${{ vars.DTF_FUNCTIONAL_API_IP }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Real browser BCC GET smoke, no Pages or write access
+        shell: bash
+        run: bash e2e/ci/187-dma-functional-ci.sh
