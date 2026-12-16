@@ -73,9 +73,9 @@ jobs:
           node-version: '24'
       - name: Playwright against real dtf-test API
         env:
-          DTF_FUNCTIONAL_DRAFT_ID: ${{ vars.DTF_FUNCTIONAL_DRAFT_ID }}
-          DTF_FUNCTIONAL_DRAFT_REVISION: ${{ vars.DTF_FUNCTIONAL_DRAFT_REVISION }}
-          DTF_FUNCTIONAL_DRAFT_HASH: ${{ vars.DTF_FUNCTIONAL_DRAFT_HASH }}
+          DTF_FUNCTIONAL_DRAFT_ID: ${{ vars.DTF_FUNCTIONAL_DRAFT_ID || secrets.DTF_FUNCTIONAL_DRAFT_ID }}
+          DTF_FUNCTIONAL_DRAFT_REVISION: ${{ vars.DTF_FUNCTIONAL_DRAFT_REVISION || secrets.DTF_FUNCTIONAL_DRAFT_REVISION }}
+          DTF_FUNCTIONAL_DRAFT_HASH: ${{ vars.DTF_FUNCTIONAL_DRAFT_HASH || secrets.DTF_FUNCTIONAL_DRAFT_HASH }}
         run: bash e2e/ci/187-dma-functional-ci.sh
       - name: Close SSH link and remove credentials
         if: always()
