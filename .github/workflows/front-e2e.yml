@@ -1,0 +1,191 @@
+name: front-e2e
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: 'Full 40-character DMA commit SHA (any published DMA branch)'
+        required: true
+        type: string
+      write_smoke:
+        description: 'Also Save and reread one fresh disposable dtf-test BCC Draft'
+        default: false
+        type: boolean
+  push:
+    tags:
+      - 'front-e2e/read/**'
+      - 'front-e2e/write/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dma-front-e2e-dtf-test
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    # Use the workflow definition on the default branch (or a CI tag pointing to it),
+    # never the workflow or Playwright sources supplied by the code under test.
+    if: github.repository == 'Ekstrem/DMA' && (github.event_name == 'push' || github.ref_name == github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.ref.outputs.sha }}
+      write: ${{ steps.ref.outputs.write }}
+    steps:
+      - id: ref
+        name: Validate requested SHA and smoke mode
+        env:
+          REQUESTED_SHA: ${{ inputs.source_sha }}
+          REQUESTED_WRITE: ${{ inputs.write_smoke }}
+        run: |
+          set -euo pipefail
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch) sha=$REQUESTED_SHA; write=${REQUESTED_WRITE:-false} ;;
+            push)
+              [[ "$GITHUB_REF" =~ ^refs/tags/front-e2e/(read|write)/([a-f0-9]{40})/[A-Za-z0-9_.-]+$ ]]
+              mode=${BASH_REMATCH[1]}; sha=${BASH_REMATCH[2]}; write=false
+              if [[ "$mode" == write ]]; then write=true; fi ;;
+            *) exit 1 ;;
+          esac
+          [[ "$sha" =~ ^[a-f0-9]{40}$ && "$write" =~ ^(true|false)$ ]]
+          printf 'sha=%s\nwrite=%s\n' "$sha" "$write" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require trusted workflow and canonical DMA ancestry
+        env:
+          SOURCE_SHA: ${{ steps.ref.outputs.sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$WORKFLOW_SHA" "refs/remotes/origin/$DEFAULT_BRANCH" || {
+            echo '::error::CI definition is not from the default branch'; exit 1;
+          }
+          git cat-file -e "$SOURCE_SHA^{commit}" 2>/dev/null &&
+            test -n "$(git for-each-ref --contains "$SOURCE_SHA" --format='%(refname)' refs/remotes/origin/)" || {
+            echo '::error::Source SHA is not reachable from a branch in the canonical DMA repository'; exit 1;
+          }
+          git show "$SOURCE_SHA:package.json" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("scripts",{}).get("build:functional") else "This SHA has no functional DMA entry")'
+
+  fixture:
+    needs: verify
+    if: needs.verify.outputs.write == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: dtf-test-ci
+    outputs:
+      id: ${{ steps.prepare.outputs.fixture_id }}
+      name: ${{ steps.prepare.outputs.fixture_name }}
+      revision: ${{ steps.prepare.outputs.fixture_revision }}
+      hash: ${{ steps.prepare.outputs.fixture_hash }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Open restricted dtf-test SSH link
+        env:
+          DTF_TEST_SSH_HOST: ${{ vars.DTF_TEST_SSH_HOST || secrets.DTF_TEST_SSH_HOST }}
+          DTF_TEST_SSH_PORT: ${{ vars.DTF_TEST_SSH_PORT || secrets.DTF_TEST_SSH_PORT }}
+          DTF_TEST_SSH_USER: ${{ vars.DTF_TEST_SSH_USER || secrets.DTF_TEST_SSH_USER }}
+          DTF_TEST_SSH_KEY: ${{ secrets.DTF_TEST_SSH_KEY }}
+          DTF_TEST_SSH_KNOWN_HOSTS: ${{ vars.DTF_TEST_SSH_KNOWN_HOSTS || secrets.DTF_TEST_SSH_KNOWN_HOSTS }}
+        run: bash e2e/ci/open-test-ssh.sh
+      - id: prepare
+        name: Allocate one disposable Draft for this run
+        env:
+          DTF_CI_FIXTURE_TOKEN: ${{ secrets.DTF_CI_FIXTURE_TOKEN }}
+        run: python3 -B e2e/ci/allocate-front-fixture.py
+      - name: Close SSH link
+        if: always()
+        run: bash e2e/ci/close-test-ssh.sh
+
+  build:
+    needs: [verify, fixture]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && (needs.verify.outputs.write == 'false' || needs.fixture.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build source SHA without access to lab secrets
+        env:
+          DMA_FUNCTIONAL_ORIGIN: http://127.0.0.1:4173
+          VITE_BUILD_SHA: ${{ needs.verify.outputs.sha }}
+          FIXTURE_ID: ${{ needs.fixture.outputs.id }}
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$VITE_BUILD_SHA" ]
+          if [ -n "$FIXTURE_ID" ]; then
+            [[ "$FIXTURE_ID" =~ ^[0-9a-f-]{36}$ ]]
+            export DMA_FUNCTIONAL_DRAFTS="{\"bcc\":\"$FIXTURE_ID\"}"
+          else
+            unset DMA_FUNCTIONAL_DRAFTS
+          fi
+          npm ci --include=dev --ignore-scripts --no-audit --no-fund
+          npm run build:functional
+          test -s dist-functional/index.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: front-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist-functional/
+          if-no-files-found: error
+          retention-days: 1
+
+  browser:
+    needs: [verify, fixture, build]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.build.result == 'success' && (needs.verify.outputs.write == 'false' || needs.fixture.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: dtf-test-ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: front-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dist-functional
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify the trusted harness and install Chromium
+        run: |
+          bash -n e2e/ci/open-test-ssh.sh
+          bash -n e2e/ci/close-test-ssh.sh
+          bash -n e2e/ci/run-front-e2e.sh
+          python3 -B e2e/ci/186-test-dma-functional-proxy.py
+          cd e2e
+          npm ci --include=dev --ignore-scripts --no-audit --no-fund
+          npm exec --offline -- playwright install --with-deps chromium
+      - name: Open restricted dtf-test SSH link
+        env:
+          DTF_TEST_SSH_HOST: ${{ vars.DTF_TEST_SSH_HOST || secrets.DTF_TEST_SSH_HOST }}
+          DTF_TEST_SSH_PORT: ${{ vars.DTF_TEST_SSH_PORT || secrets.DTF_TEST_SSH_PORT }}
+          DTF_TEST_SSH_USER: ${{ vars.DTF_TEST_SSH_USER || secrets.DTF_TEST_SSH_USER }}
+          DTF_TEST_SSH_KEY: ${{ secrets.DTF_TEST_SSH_KEY }}
+          DTF_TEST_SSH_KNOWN_HOSTS: ${{ vars.DTF_TEST_SSH_KNOWN_HOSTS || secrets.DTF_TEST_SSH_KNOWN_HOSTS }}
+        run: bash e2e/ci/open-test-ssh.sh
+      - name: front-e2e Playwright on real dtf-test
+        env:
+          SOURCE_SHA: ${{ needs.verify.outputs.sha }}
+          WRITE_SMOKE: ${{ needs.verify.outputs.write }}
+          FIXTURE_ID: ${{ needs.fixture.outputs.id }}
+          FIXTURE_NAME: ${{ needs.fixture.outputs.name }}
+          FIXTURE_REVISION: ${{ needs.fixture.outputs.revision }}
+          FIXTURE_HASH: ${{ needs.fixture.outputs.hash }}
+        run: bash e2e/ci/run-front-e2e.sh
+      - name: Close SSH link
+        if: always()
+        run: bash e2e/ci/close-test-ssh.sh
