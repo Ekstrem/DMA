@@ -1,52 +1,108 @@
-name: Build & Deploy to GitHub Pages
+name: Deploy live DMA to GitHub Pages
 
+# Pages is a continuation of the successful front-e2e release job, not a separate
+# push-to-main deployment and never a publication of a test or snapshot bundle.
 on:
-  push:
-    branches: [main]
-  workflow_dispatch:
+  workflow_call:
+    inputs:
+      source_sha:
+        type: string
+        required: true
+    secrets:
+      discovery_url:
+        required: false
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: true
 
 jobs:
-  test:
+  discover:
     runs-on: ubuntu-latest
+    timeout-minutes: 4
+    outputs:
+      api_origin: ${{ steps.profile.outputs.api_origin }}
+      issuer: ${{ steps.profile.outputs.issuer }}
+      client_id: ${{ steps.profile.outputs.client_id }}
+      scope: ${{ steps.profile.outputs.scope }}
+      write_scope: ${{ steps.profile.outputs.write_scope }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - id: profile
+        name: Discover the public live API and browser client for Pages
+        env:
+          DMA_PAGES_DISCOVERY_URL: ${{ vars.DMA_PAGES_DISCOVERY_URL || secrets.discovery_url }}
+          VITE_DMA_LIVE_API_ORIGIN: ${{ vars.VITE_DMA_LIVE_API_ORIGIN }}
+          VITE_OIDC_ISSUER: ${{ vars.VITE_OIDC_ISSUER }}
+          VITE_OIDC_CLIENT_ID: ${{ vars.VITE_OIDC_CLIENT_ID }}
+          VITE_OIDC_SCOPE: ${{ vars.VITE_OIDC_SCOPE }}
+          VITE_OIDC_WRITE_SCOPE: ${{ vars.VITE_OIDC_WRITE_SCOPE }}
+        run: python3 -B e2e/ci/discover-pages.py
+
+  build:
+    needs: discover
+    # Keep a normal build result even when service discovery could not bind a
+    # public destination. Such a proof build does not produce a Pages artifact.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      - run: npm test
+          node-version: '24'
+      - name: Build ordinary dist, never dist-functional
+        env:
+          VITE_BUILD_SHA: ${{ inputs.source_sha }}
+          VITE_DMA_LIVE_API_ORIGIN: ${{ needs.discover.outputs.api_origin }}
+          VITE_OIDC_ISSUER: ${{ needs.discover.outputs.issuer }}
+          VITE_OIDC_CLIENT_ID: ${{ needs.discover.outputs.client_id }}
+          VITE_OIDC_SCOPE: ${{ needs.discover.outputs.scope }}
+          VITE_OIDC_WRITE_SCOPE: ${{ needs.discover.outputs.write_scope }}
+        run: |
+          set -euo pipefail
+          [[ "$VITE_BUILD_SHA" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$VITE_BUILD_SHA" ]]
+          unset DMA_FUNCTIONAL_ORIGIN DMA_FUNCTIONAL_DRAFTS VITE_DMA_ENVIRONMENT VITE_DMA_TEST_PORTAL_ORIGIN
+          npm ci --include=dev --ignore-scripts --no-audit --no-fund
+          npm run build
+          test -s dist/index.html
+          printf 'Ordinary production-mode dist built from `%s`. Deploy requires discovered configuration.\n' "$VITE_BUILD_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: needs.discover.result == 'success'
+        with:
+          name: dma-pages-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 1
 
-  build-deploy:
-    needs: test
+  publish:
+    needs: [discover, build]
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: dma-live-pages
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: 20
-          cache: npm
-      - run: npm ci
-      # SHA сборки печатается в бейдже витрины (@LM 8121390b): «на сайте то, что мы думаем» доказывается
-      # sha деплоймента, а не именем бандла, которое меняет минификатор
-      - run: npm run build
-        env:
-          VITE_BUILD_SHA: ${{ github.sha }}
-      - uses: actions/configure-pages@v4
+          name: dma-pages-dist-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist
+      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
       - id: deployment
         uses: actions/deploy-pages@v4
+YML

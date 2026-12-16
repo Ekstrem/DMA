@@ -11,8 +11,12 @@ on:
         description: 'Also Save and reread one fresh disposable dtf-test BCC Draft'
         default: false
         type: boolean
+      publish_pages:
+        description: 'Release the normal live DMA build of this SHA to Pages after front-e2e'
+        default: false
+        type: boolean
   repository_dispatch:
-    types: [dma-front-e2e]
+    types: [dma-front-e2e, dma-live-release]
 
 permissions:
   contents: read
@@ -31,20 +35,22 @@ jobs:
     outputs:
       sha: ${{ steps.ref.outputs.sha }}
       write: ${{ steps.ref.outputs.write }}
+      publish: ${{ steps.ref.outputs.publish }}
     steps:
       - id: ref
         name: Validate requested SHA and smoke mode
         env:
           REQUESTED_SHA: ${{ inputs.source_sha || github.event.client_payload.source_sha }}
           REQUESTED_WRITE: ${{ inputs.write_smoke || github.event.client_payload.write_smoke || 'false' }}
+          REQUESTED_PUBLISH: ${{ inputs.publish_pages || github.event.action == 'dma-live-release' || 'false' }}
         run: |
           set -euo pipefail
           case "$GITHUB_EVENT_NAME" in
-            workflow_dispatch|repository_dispatch) sha=$REQUESTED_SHA; write=$REQUESTED_WRITE ;;
+            workflow_dispatch|repository_dispatch) sha=$REQUESTED_SHA; write=$REQUESTED_WRITE; publish=$REQUESTED_PUBLISH ;;
             *) exit 1 ;;
           esac
-          [[ "$sha" =~ ^[a-f0-9]{40}$ && "$write" =~ ^(true|false)$ ]]
-          printf 'sha=%s\nwrite=%s\n' "$sha" "$write" >> "$GITHUB_OUTPUT"
+          [[ "$sha" =~ ^[a-f0-9]{40}$ && "$write" =~ ^(true|false)$ && "$publish" =~ ^(true|false)$ ]]
+          printf 'sha=%s\nwrite=%s\npublish=%s\n' "$sha" "$write" "$publish" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.workflow_sha }}
@@ -183,3 +189,16 @@ jobs:
       - name: Close SSH link
         if: always()
         run: bash e2e/ci/close-test-ssh.sh
+
+  pages:
+    needs: [verify, browser]
+    if: needs.verify.outputs.publish == 'true' && needs.browser.result == 'success'
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    with:
+      source_sha: ${{ needs.verify.outputs.sha }}
+    secrets:
+      discovery_url: ${{ secrets.DMA_PAGES_DISCOVERY_URL }}

@@ -7,3 +7,9 @@ In **Actions → front-e2e → Run workflow**, keep the workflow definition on t
 - The tested source builds on a hosted runner with no SSH credentials. A separate hosted job reads static build output, uses the Playwright suite on the trusted workflow ref, and reaches only the isolated test relay through pinned SSH. No `pull_request_target`, Pages deploy, or standard OIDC/JWT test is involved.
 
 Automation can use GitHub `POST /repos/Ekstrem/DMA/dispatches` with `event_type: dma-front-e2e` and `client_payload` containing the full `source_sha` and optional boolean `write_smoke`. The event uses the default branch's workflow definition without changing any source branch. The job summary and public Actions run link record the tested commit.
+
+## Live Pages CD
+
+Choose `publish_pages` in this same workflow, or use the `dma-live-release` repository event with the same `source_sha`. A successful browser run calls the Pages workflow; it checks out and builds the **same SHA** with ordinary `npm run build`. No `dist-functional` artifact, snapshot fallback or automatic publication on a plain push is used. There is no separate manual sign-off or extra functional scenario between front-e2e and CD.
+
+Public routing comes from `DMA_PAGES_DISCOVERY_URL` (trusted HTTPS descriptor with `apiOrigin`, `issuer`, `clientId`, optional `scope`, `writeScope`), or from deployment variables `VITE_DMA_LIVE_API_ORIGIN`, `VITE_OIDC_ISSUER`, `VITE_OIDC_CLIENT_ID` and optional scopes. These values are public SPA configuration, never a service key or OAuth client secret. Discovery verifies the advertised issuer metadata without business API calls. If the route is unknown, the ordinary build result remains separate; the `discover` step gives the reason and the already deployed Pages site is not replaced.
