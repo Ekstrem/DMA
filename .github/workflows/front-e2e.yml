@@ -192,7 +192,8 @@ jobs:
 
   pages:
     needs: [verify, browser]
-    if: needs.verify.outputs.publish == 'true' && needs.browser.result == 'success'
+    # The optional write fixture is deliberately skipped for a read-only release smoke.
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.verify.outputs.publish == 'true' && needs.browser.result == 'success' }}
     permissions:
       contents: read
       pages: write
