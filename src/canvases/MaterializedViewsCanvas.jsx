@@ -22,7 +22,7 @@ export default function MaterializedViewsCanvas({ data, setData }) {
       {/* Header */}
       <div className="grid grid-cols-3 gap-3">
         <Section title="Контекст" color="amber">
-          <Input value={data.contextName} onChange={set("contextName")} placeholder="Имя контекста" />
+          <Input data-live-field="contextName" value={data.contextName} onChange={set("contextName")} placeholder="Имя контекста" />
         </Section>
         <Section title="Обзор проекций" color="indigo" span={2} hint="Сводка всех Materialized Views">
           <table className="w-full text-xs">

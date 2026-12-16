@@ -13,6 +13,7 @@ export default function QueryApiCanvas({ data, setData, fixedVersion = false }) 
         <div className="flex gap-2">
           <div className="flex-1 min-w-0">
             <Input
+              data-live-field="contextName"
               value={data.contextName}
               onChange={set("contextName")}
               placeholder="Имя контекста"

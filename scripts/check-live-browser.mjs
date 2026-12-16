@@ -53,7 +53,7 @@ async function scenario(label, run, author = true) {
   const page = await context.newPage();
   page.setDefaultTimeout(7_000);
   const docs = documents();
-  const state = { docs, writes: [], reads: [], fail: null, broken: false };
+  const state = { docs, writes: [], reads: [], traffic: [], fail: null, broken: false };
   const errors = [];
   let challenge;
   let nonce;
@@ -95,6 +95,7 @@ async function scenario(label, run, author = true) {
       const i = paths.indexOf(collection);
       assert(prefix === "api" && version === "v1" && i !== -1);
       const doc = docs[i];
+      state.traffic.push(`${req.method()} ${url.pathname}`);
       if (req.method() === "GET") {
         state.reads.push(url.pathname);
         if (state.fail === i) return respond({}, 403);
@@ -134,6 +135,13 @@ async function scenario(label, run, author = true) {
         assert.equal(expectedRevision, doc.revision);
         if (action === "draft") {
           assert.equal(expectedSourceFieldsHash, doc.sourceFieldsHash);
+          if (state.rejectSave) {
+            // A concurrent edit can land AFTER the successful preflight GET.
+            if (state.rejectSave === 409) {
+              Object.assign(doc, { [fields[i]]: "OtherAuthor", revision: 2, modelEdition: "1.1" });
+            }
+            return respond({ message: "InternalErrorNotForDisplay" }, state.rejectSave);
+          }
           Object.assign(doc, payload, { revision: doc.revision + 1, modelEdition: `1.${doc.revision}` });
         } else {
           doc.status = { publish: "Published", revise: "Draft", deprecate: "Deprecated" }[action];
@@ -166,6 +174,10 @@ async function scenario(label, run, author = true) {
   } finally { await context.close(); }
 }
 
+const kinds = ["bcc", "adc", "cmd", "qry", "mv"];
+const fields = ["purpose", "description", "contextName", "contextName", "contextName"];
+const draftField = (page, i) => page.locator(`[data-live-form="${kinds[i]}"] [data-live-field="${fields[i]}"]`);
+const detailPath = (i) => `/api/v1/${paths[i]}/${fixtureId(i)}`;
 const tab = (page, kind) => page.locator(`[data-live-tab="${kind}"]`).click();
 const action = (page, op) => page.locator(`[data-action="${op}"]`).click();
 const doc = (page, i) => page.locator(`[data-live-document="${fixtureId(i)}"]`);
@@ -180,14 +192,22 @@ async function standalone(page, kind, i) {
   await page.locator(`[data-api-id="${fixtureId(i)}"]`).click();
   await doc(page, i).waitFor();
 }
-async function save(page, state, i, field, value) {
-  const count = state.writes.length;
-  await field.fill(value);
-  await action(page, "save");
-  await page.locator(`[data-live-document="${fixtureId(i)}"][data-revision="2"]`).waitFor();
-  assert.equal(state.writes.length, count + 1);
-  assert.equal(await field.inputValue(), value);
-  assert(state.reads.includes(`/api/v1/${paths[i]}/${fixtureId(i)}`));
+async function openDraft(page, i) {
+  if (i === 2 || i === 3) {
+    await page.locator(`[data-section="${kinds[i]}"]`).click();
+    // The name itself may have been edited; always reselect by immutable ID.
+    await page.getByRole("textbox", { name: "Поиск API" }).fill(fixtureId(i));
+    await page.locator(`[data-api-id="${fixtureId(i)}"]`).click();
+  } else {
+    await open(page);
+    if (i !== 0) await tab(page, kinds[i]);
+  }
+  await doc(page, i).waitFor();
+}
+function assertSaveSequence(state, start, i, success) {
+  const path = detailPath(i);
+  const calls = state.traffic.slice(start).filter((entry) => entry === `GET ${path}` || entry.startsWith("POST "));
+  assert.deepEqual(calls, [`GET ${path}`, `POST ${path}/draft`, ...(success ? [`GET ${path}`] : [])]);
 }
 try {
   await scenario("OIDC, read-only, five tabs, independent API identities", async (page, state) => {
@@ -228,20 +248,61 @@ try {
     assert.equal(state.writes.length, 0);
   });
   await scenario("all five editors: Save, CAS, exact read-back and reload", async (page, state) => {
-    await open(page);
-    await save(page, state, 0, page.getByPlaceholder(/Одно предложение/), "Changed purpose");
-    await tab(page, "adc"); await doc(page, 1).waitFor();
-    await save(page, state, 1, page.getByPlaceholder("Назначение и границы агрегата"), "Changed boundary");
-    await tab(page, "mv"); await doc(page, 4).waitFor();
-    await save(page, state, 4, page.getByPlaceholder("NameReadModel").first(), "UpdatedRecord");
-    for (const [kind, i] of [["cmd", 2], ["qry", 3]]) {
-      await page.getByText("← К реестру").click(); await standalone(page, kind, i);
-      await save(page, state, i, page.getByPlaceholder("Имя контекста"), `Independent${i}`);
+    for (const [i, kind] of kinds.entries()) {
+      await openDraft(page, i);
+      const field = draftField(page, i);
+      const value = `Modified${kind}`;
+      const start = state.traffic.length;
+      await field.fill(value);
+      await action(page, "save");
+      await page.locator(`[data-live-document="${fixtureId(i)}"][data-revision="2"]`).waitFor();
+      assertSaveSequence(state, start, i, true);
+      assert.equal(await field.inputValue(), value);
+      const beforeReload = state.traffic.length;
+      await page.reload();
+      await page.locator("[data-registry-mode=live]").waitFor();
+      await openDraft(page, i);
+      assert(state.traffic.slice(beforeReload).includes(`GET ${detailPath(i)}`));
+      assert.equal(await field.inputValue(), value);
+      assert.equal(await doc(page, i).getAttribute("data-revision"), "2");
+      assert.equal(state.writes.length, i + 1);
+      await page.getByText("← К реестру").click();
+      await page.locator('[data-section="bcc"]').click();
     }
-    await page.reload(); await page.locator("[data-registry-mode=live]").waitFor(); await open(page);
-    assert.equal(await page.getByPlaceholder(/Одно предложение/).inputValue(), "Changed purpose");
-    assert.equal(state.writes.length, 5);
   });
+  for (const status of [403, 409]) {
+    await scenario(`all five editors: HTTP ${status} on Save, no retry or false success`, async (page, state) => {
+      state.rejectSave = status;
+      for (const [i, kind] of kinds.entries()) {
+        await openDraft(page, i);
+        const field = draftField(page, i);
+        const initial = await field.inputValue();
+        const start = state.traffic.length;
+        await field.fill(`Unsaved${kind}`);
+        await action(page, "save");
+        const error = doc(page, i).getByRole("alert");
+        await error.waitFor();
+        assert.match(await error.innerText(), status === 403 ? /Нет права на запись/ : /Конфликт/);
+        assert.doesNotMatch(await page.locator("body").innerText(), /Черновик сохранён|InternalErrorNotForDisplay/);
+        assert.equal(await doc(page, i).getAttribute("data-revision"), "1");
+        assert.equal(await field.inputValue(), `Unsaved${kind}`);
+        assert(await field.isDisabled());
+        assert(await page.locator('[data-action="save"]').isDisabled());
+        assertSaveSequence(state, start, i, false);
+        const beforeRead = state.traffic.length;
+        await error.getByText("Перечитать данные").click();
+        if (i === 1 || i === 4) await tab(page, kind);
+        await doc(page, i).waitFor();
+        await error.waitFor({ state: "hidden" });
+        assert(state.traffic.slice(beforeRead).includes(`GET ${detailPath(i)}`));
+        assert.equal(await field.inputValue(), status === 403 ? initial : "OtherAuthor");
+        assert.equal(await doc(page, i).getAttribute("data-revision"), status === 403 ? "1" : "2");
+        assert.equal(state.writes.length, i + 1);
+        await page.getByText("← К реестру").click();
+        await page.locator('[data-section="bcc"]').click();
+      }
+    });
+  }
   await scenario("revision conflict, uncertain write, no automatic retry", async (page, state) => {
     await open(page);
     const purpose = page.getByPlaceholder(/Одно предложение/);

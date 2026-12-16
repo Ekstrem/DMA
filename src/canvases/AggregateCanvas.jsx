@@ -25,6 +25,7 @@ export default function AggregateCanvas({ data, setData }) {
       </Section>
       <Section title="2. Description & Value Objects" color="amber" span={2} hint="Данные агрегата">
         <TextArea
+          data-live-field="description"
           value={data.description}
           onChange={set("description")}
           placeholder="Назначение и границы агрегата"
