@@ -201,5 +201,3 @@ jobs:
     uses: ./.github/workflows/deploy.yml
     with:
       source_sha: ${{ needs.verify.outputs.sha }}
-    secrets:
-      discovery_url: ${{ secrets.DMA_PAGES_DISCOVERY_URL }}

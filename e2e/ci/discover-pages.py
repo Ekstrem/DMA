@@ -11,8 +11,7 @@ import urllib.parse
 import urllib.request
 
 
-REQUIRED = {'apiOrigin': 'VITE_DMA_LIVE_API_ORIGIN', 'issuer': 'VITE_OIDC_ISSUER', 'clientId': 'VITE_OIDC_CLIENT_ID'}
-OPTIONAL = {'scope': 'VITE_OIDC_SCOPE', 'writeScope': 'VITE_OIDC_WRITE_SCOPE'}
+PUBLIC_FIELDS = {'apiOrigin', 'issuer', 'clientId', 'scope', 'writeScope'}
 LIMIT = 64 * 1024
 
 
@@ -77,17 +76,17 @@ def fetch_json(url, purpose):
 
 def discover(environ, reader=fetch_json):
     descriptor = environ.get('DMA_PAGES_DISCOVERY_URL', '')
-    if descriptor:
-        profile = reader(https_url(descriptor), 'DMA service discovery')
-        require(not set(profile) - (set(REQUIRED) | set(OPTIONAL)), 'Unexpected fields in public discovery profile')
-    else:
-        profile = {key: environ.get(var, '') for key, var in (REQUIRED | OPTIONAL).items()}
-    missing = [key for key in REQUIRED if not profile.get(key)]
-    if missing:
-        label = 'Service discovery lacks: ' if descriptor else 'Service discovery not configured; no public Pages settings for: '
-        raise DiscoveryError(label + ', '.join(missing))
+    require(descriptor, 'Set DMA_PAGES_DISCOVERY_URL to the public ExInfra discovery document')
+    profile = reader(https_url(descriptor), 'ExInfra DMA service discovery')
+    require(not set(profile) - PUBLIC_FIELDS, 'Unexpected fields in public discovery profile')
+    require(profile.get('apiOrigin'), 'ExInfra discovery did not declare apiOrigin')
     endpoint = https_url(profile['apiOrigin'], origin=True)
-    require(endpoint not in ('https://ekstrem.github.io',), 'Use the actual live API origin, not Pages itself')
+    require(endpoint != 'https://ekstrem.github.io', 'Use the actual live API origin, not Pages itself')
+    # The current DMA source implements this browser transport. The address alone
+    # does not authorize requests; do not make a registry key a client setting.
+    missing = [key for key in ('issuer', 'clientId') if not profile.get(key)]
+    require(not missing, 'ExInfra discovery resolved apiOrigin; no browser access profile for this DMA build (missing '
+            + ', '.join(missing) + '). No Pages publication.')
     issuer = https_url(profile['issuer'])
     client = profile['clientId']
     require(isinstance(client, str) and bool(re.fullmatch(r'[A-Za-z0-9._:/-]{1,256}', client)), 'Expected a public SPA client ID')

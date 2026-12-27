@@ -8,9 +8,6 @@ on:
       source_sha:
         type: string
         required: true
-    secrets:
-      discovery_url:
-        required: false
 
 permissions:
   contents: read
@@ -31,14 +28,10 @@ jobs:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
       - id: profile
-        name: Discover the public live API and browser client for Pages
+        name: Read ExInfra public discovery for the live Pages client
         env:
-          DMA_PAGES_DISCOVERY_URL: ${{ vars.DMA_PAGES_DISCOVERY_URL || secrets.discovery_url }}
-          VITE_DMA_LIVE_API_ORIGIN: ${{ vars.VITE_DMA_LIVE_API_ORIGIN }}
-          VITE_OIDC_ISSUER: ${{ vars.VITE_OIDC_ISSUER }}
-          VITE_OIDC_CLIENT_ID: ${{ vars.VITE_OIDC_CLIENT_ID }}
-          VITE_OIDC_SCOPE: ${{ vars.VITE_OIDC_SCOPE }}
-          VITE_OIDC_WRITE_SCOPE: ${{ vars.VITE_OIDC_WRITE_SCOPE }}
+          # Only the public discovery URL is known here; apiOrigin comes from its JSON.
+          DMA_PAGES_DISCOVERY_URL: ${{ vars.DMA_PAGES_DISCOVERY_URL || 'https://xdiary-vps1.taile0b6ee.ts.net/dma.json' }}
         run: python3 -B e2e/ci/discover-pages.py
 
   build:
