@@ -27,6 +27,8 @@ jobs:
     if: github.event_name != 'workflow_call'
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,19 +39,30 @@ jobs:
           cache: npm
       - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
       - run: npm run lint
-      - name: Unit tests
+      - name: Unit tests (JSON report on failure)
         run: |
           set -o pipefail
-          npm test 2>&1 | tee /tmp/test-output.txt
-      - name: Publish failures to the run summary
+          npx vitest run --reporter=json --outputFile=/tmp/report.json 2>&1 | tail -c 4000
+          test -f /tmp/report.json
+      - name: Save the failed report to the ci/test-report branch
         if: failure()
+        env:
+          REPORT_SHA: ${{ github.sha }}
         run: |
-          {
-            echo "### Unit test output (tail)"
-            echo '```'
-            tail -c 60000 /tmp/test-output.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          test -f /tmp/report.json
+          git config user.email "ci-bot@users.noreply.github.com"
+          git config user.name "ci-bot"
+          git fetch origin ci/test-report --depth=1 || true
+          if git rev-parse --verify FETCH_HEAD >/dev/null 2>&1; then
+            git checkout -B ci-report FETCH_HEAD
+          else
+            git checkout -B ci-report
+          fi
+          mkdir -p reports
+          cp /tmp/report.json reports/last-failed.json
+          git add reports/last-failed.json
+          git -c commit.gpgsign=false commit -m "ci: unit test report for ${REPORT_SHA}"
+          git push origin ci-report
 
   build-deploy:
     needs: ci
