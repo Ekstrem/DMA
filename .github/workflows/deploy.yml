@@ -30,9 +30,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Default persist-credentials is REQUIRED here: the report step pushes
+      # the failed-test JSON to the ci/test-report branch with GITHUB_TOKEN.
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
