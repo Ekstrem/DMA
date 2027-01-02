@@ -1,6 +1,5 @@
 node_modules/
 dist/
-/dist-functional/
 .DS_Store
 *.local
 .env
