@@ -1,0 +1,63 @@
+name: Auto PR (role branch -> main)
+
+# На каждый push в role/** открывает PR в main, если его ещё нет (PDR-047 B1, как в XDiary).
+# Закрывает разрыв «код готов, PR не сделали» — PR появляется без участия автора.
+
+on:
+  push:
+    branches:
+      - 'role/**'
+    paths: ['**']
+
+permissions:
+  contents: read
+  pull-requests: write
+  actions: write
+
+jobs:
+  pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Create PR if missing
+        id: create
+        env:
+          # PR от GITHUB_TOKEN не порождает pull_request-событий (анти-рекурсия GitHub),
+          # поэтому ниже проверки запускаются явно. Если задан PROJECT_PAT (user-PR),
+          # pull_request-чеки приходят сами и dispatch пропускается.
+          GH_TOKEN: ${{ secrets.PROJECT_PAT || secrets.GITHUB_TOKEN }}
+          HAS_PROJECT_PAT: ${{ secrets.PROJECT_PAT != '' }}
+        run: |
+          set -euo pipefail
+          if gh pr view "$GITHUB_REF_NAME" --json number >/dev/null 2>&1; then
+            echo "PR уже есть"; echo "created=false" >> "$GITHUB_OUTPUT"
+          else
+            set +e
+            out=$(gh pr create --base main --head "$GITHUB_REF_NAME" \
+              --title "$GITHUB_REF_NAME: $(git log -1 --pretty=%s)" \
+              --body "Авто-PR из ветки \`$GITHUB_REF_NAME\`." 2>&1)
+            rc=$?
+            set -e
+            if [ "$rc" != 0 ]; then
+              # Параллельные пуши: «already exists» — дедуп, не ошибка.
+              if printf '%s' "$out" | grep -qi 'already exists'; then
+                echo "created=false" >> "$GITHUB_OUTPUT"
+              else
+                echo "$out"; exit "$rc"
+              fi
+            else
+              echo "$out"; echo "created=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+      - name: Dispatch checks (bot-created PR only)
+        if: steps.create.outputs.created == 'true' && env.HAS_PROJECT_PAT == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          # Workflow берётся из файла на самой ветке: ветки, ответвлённые от main
+          # с этим файлом, получают проверки; старые ветки без файла — warning, не failure.
+          gh workflow run pr-checks.yml --ref "$GITHUB_REF_NAME" \
+            || echo "::warning::pr-checks.yml нет на ветке $GITHUB_REF_NAME — проверки не запущены"
