@@ -1,0 +1,16 @@
+{
+  "name": "dma-e2e",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Front e2e DMA (@TE) — Playwright против snapshot-сборки; live — по env",
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:negative": "playwright test stale-marker.spec.mjs",
+    "test:live": "E2E_LIVE=1 playwright test live.spec.mjs",
+    "report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}

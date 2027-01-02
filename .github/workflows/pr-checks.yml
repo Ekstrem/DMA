@@ -1,0 +1,45 @@
+name: PR checks
+
+# Продуктовые проверки DMA на каждый PR в main (и push в main): lint, unit, сборка.
+# Раньше в репозитории не было ни одного workflow на pull_request, поэтому PR
+# (например #140) не получали ни одной проверки и не могли быть слиты автоматикой.
+# Браузерный front-e2e на реальном API остаётся отдельным workflow (front-e2e.yml):
+# он требует окружение dtf-test-ci и запускается явно по source_sha.
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Отменённый прогон — не доказательство: тяжёлые проверки не отменяем.
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  client:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install
+        run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
+      - name: Lint
+        run: npm run lint
+      - name: Unit tests
+        run: npm test
+      - name: Build
+        run: npm run build

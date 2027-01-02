@@ -6,3 +6,5 @@ scripts/*.mjs text eol=lf
 *.js text eol=lf
 *.jsx text eol=lf
 *.md text eol=lf
+# Hosted Actions execute these scripts on Linux.
+e2e/ci/*.sh text eol=lf
