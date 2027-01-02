@@ -188,16 +188,28 @@ describe("browser OIDC authorization code flow", () => {
   });
 });
 
-describe("OIDC rejects unsafe input", () => {
+describe("unconfigured login degrades to anonymous read-only", () => {
   it.each([
-    ["VITE_OIDC_CLIENT_ID", " "], ["VITE_OIDC_ISSUER", ""], ["VITE_OIDC_ISSUER", "http://issuer.test"],
+    ["VITE_OIDC_CLIENT_ID", ""], ["VITE_OIDC_ISSUER", ""],
+  ])("stays in anonymous read-only mode with %s=%s", async (key, value) => {
+    vi.stubEnv(key, value);
+    const session = createLiveSession();
+    await expect(session.restore()).resolves.toEqual({ anonymous: true, canWrite: false });
+    expect(await session.getAccessToken()).toBeNull();
+    await expect(session.login()).resolves.toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(storage.size).toBe(0);
+  });
+
+  it.each([
+    ["VITE_OIDC_ISSUER", "http://issuer.test"],
     ["VITE_OIDC_ISSUER", "https://user:pass@issuer.test"], ["VITE_OIDC_ISSUER", "https://issuer.test?x=1"],
     ["VITE_OIDC_WRITE_SCOPE", "openid"], ["VITE_OIDC_WRITE_SCOPE", "a b"],
   ])("does not contact an IdP with invalid setting %s=%s", async (key, value) => {
     vi.stubEnv(key, value);
     const session = createLiveSession();
-    await expect(session.restore()).rejects.toThrow("не настроен");
-    await expect(session.login()).rejects.toThrow("не настроен");
+    await expect(session.restore()).rejects.toThrow("OIDC");
+    await expect(session.login()).rejects.toThrow("OIDC");
     expect(await session.getAccessToken()).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -213,16 +225,23 @@ describe("OIDC rejects unsafe input", () => {
     expect(posts()).toHaveLength(0);
   });
 
-  it.each(["?code=private&state=x", "#access_token=private", "?id_token=private", "?error=denied&error_description=private"])(
-    "cleans unsolicited responses before configuration or network access: %s", async suffix => {
+  it.each(["?code=private&state=x", "?id_token=private", "?error=denied&error_description=private"])(
+    "cleans unsolicited query responses in anonymous mode: %s", async suffix => {
       vi.stubEnv("VITE_OIDC_CLIENT_ID", "");
       window.location.href = redirect + suffix;
-      const restore = createLiveSession().restore();
+      await expect(createLiveSession().restore()).resolves.toEqual({ anonymous: true, canWrite: false });
       expect(window.location.href).toBe(redirect);
-      await expect(restore).rejects.toThrow("OIDC");
       expect(fetch).not.toHaveBeenCalled();
     },
   );
+
+  it("rejects unsolicited token fragments in anonymous mode", async () => {
+    vi.stubEnv("VITE_OIDC_CLIENT_ID", "");
+    window.location.href = redirect + "#access_token=private";
+    await expect(createLiveSession().restore()).rejects.toThrow();
+    expect(window.location.href).toBe(redirect);
+    expect(fetch).not.toHaveBeenCalled();
+  });
 
   it("invalidates an existing session on a malformed callback", async () => {
     const session = await signIn();

@@ -88,7 +88,8 @@ export default function LiveDma({ apiOrigin, session }) {
     return () => { mounted = false; };
   }, [session]);
   useEffect(() => {
-    if (!auth.user) return undefined;
+    // Anonymous read-only sessions have no token to refresh.
+    if (!auth.user || auth.user.anonymous) return undefined;
     let mounted = true;
     const check = async () => {
       const token = await session.getAccessToken();
@@ -106,7 +107,8 @@ export default function LiveDma({ apiOrigin, session }) {
     } catch (error) { setAuth({ error }); }
   };
   return <LiveDmaFrame>
-    {auth.user ? <SignedIn apiOrigin={apiOrigin} session={session} user={auth.user} onLogout={() => authenticate("logout")} /> :
+    {auth.user ? <SignedIn apiOrigin={apiOrigin} session={session} user={auth.user}
+      onLogout={auth.user.anonymous ? undefined : () => authenticate("logout")} /> :
       <main className="mx-auto max-w-md px-4 pt-[15vh]">
         <section className="dma-card space-y-5 p-7">
           <div className="flex items-center gap-3"><span className="rounded-lg bg-amber-400 px-3 py-2 font-bold">D³</span>

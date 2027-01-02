@@ -25,11 +25,16 @@ function https(value) {
 }
 
 function settings() {
+  const issuerEnv = import.meta.env.VITE_OIDC_ISSUER;
+  const clientId = import.meta.env.VITE_OIDC_CLIENT_ID?.trim();
+  // Owner directive 2027-01-02: when no login provider is configured the app
+  // stays available in read-only mode. The server decides what anonymous
+  // callers may see; malformed (present but invalid) values still throw.
+  if (!issuerEnv || !clientId) return { anonymous: true };
   try {
-    const issuer = https(import.meta.env.VITE_OIDC_ISSUER);
-    const clientId = import.meta.env.VITE_OIDC_CLIENT_ID?.trim();
+    const issuer = https(issuerEnv);
     const redirect = new URL(import.meta.env.BASE_URL, window.location.origin);
-    if (!clientId || issuer.search || redirect.origin !== window.location.origin ||
+    if (issuer.search || redirect.origin !== window.location.origin ||
         (redirect.protocol !== "https:" && !["localhost", "127.0.0.1", "[::1]"].includes(redirect.hostname))) {
       throw CONFIG_ERROR;
     }
@@ -139,6 +144,22 @@ async function exchange(config, callback, options) {
 }
 
 export function createLiveSession() {
+  // Owner directive 2027-01-02: read-only mode without login. No token is ever
+  // issued; the server remains authoritative over what anonymous callers see.
+  if (settings().anonymous) {
+    const user = Object.freeze({ canWrite: false, anonymous: true });
+    return {
+      // Unsolicited OAuth responses must be sanitized even without login configured.
+      restore: async options => {
+        options?.signal?.throwIfAborted?.();
+        takeCallback();
+        return user;
+      },
+      login: async () => {},
+      logout: async () => {},
+      getAccessToken: async () => null,
+    };
+  }
   let session = null;
   let pending;
 
