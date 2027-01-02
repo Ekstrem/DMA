@@ -37,7 +37,19 @@ jobs:
           cache: npm
       - run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
       - run: npm run lint
-      - run: npm test
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee /tmp/test-output.txt
+      - name: Publish failures to the run summary
+        if: failure()
+        run: |
+          {
+            echo "### Unit test output (tail)"
+            echo '```'
+            tail -c 60000 /tmp/test-output.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   build-deploy:
     needs: ci
