@@ -1,7 +1,7 @@
 import { Section, Input, DynTable } from "../components";
 import QueryStructureSection, { ConsumersSection } from "./QueryStructureSection";
 
-export default function QueryApiCanvas({ data, setData }) {
+export default function QueryApiCanvas({ data, setData, fixedVersion = false }) {
   const set = (key) => (val) => setData({ ...data, [key]: val });
 
   return (
@@ -13,13 +13,15 @@ export default function QueryApiCanvas({ data, setData }) {
         <div className="flex gap-2">
           <div className="flex-1 min-w-0">
             <Input
+              data-live-field="contextName"
               value={data.contextName}
               onChange={set("contextName")}
               placeholder="Имя контекста"
             />
           </div>
           <div className="w-16 shrink-0">
-            <Input value={data.version} onChange={set("version")} placeholder="v" />
+            <Input value={data.version} onChange={set("version")} placeholder="v" aria-label="Версия API"
+              readOnly={fixedVersion} title={fixedVersion ? "Версия API неизменна. Для другой версии создайте документ." : undefined} />
           </div>
         </div>
       </Section>

@@ -69,6 +69,7 @@ export default function BoundedContextCanvas({ data, setData }) {
       </Section>
       <Section title="2. Назначение" color="amber" span={2} hint="Зачем существует этот контекст">
         <TextArea
+          data-live-field="purpose"
           value={data.purpose}
           onChange={set("purpose")}
           placeholder="Одно предложение: зачем этот контекст существует"
