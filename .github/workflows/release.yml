@@ -1,0 +1,30 @@
+name: Release main
+
+# Решение владельца 16.12.2026: релизный SHA проходит обязательные проверки,
+# затем CI сам публикует его на Pages — без ручной подписи в чате.
+# Слияние в main → dma-live-release для этого же SHA: front-e2e на dtf-test,
+# обычная сборка и публикация Pages (front-e2e.yml, deploy.yml).
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch dma-live-release for merged SHA
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh api -X POST "repos/$GITHUB_REPOSITORY/dispatches" \
+            -f event_type=dma-live-release \
+            -F 'client_payload[source_sha]=${{ github.sha }}'
+          echo "dma-live-release dispatched for $GITHUB_SHA"
