@@ -3,7 +3,8 @@
  *
  * Зачем: имя бандла меняет минификатор, а sha коммита — нет. Поэтому «на сайте то, что мы думаем»
  * доказывается парой «сборка + sha», а не одним хешем файла. SHA приходит из workflow
- * (`VITE_BUILD_SHA: ${{ github.sha }}`) и доезжает до клиента через `import.meta.env`.
+ * (`VITE_BUILD_SHA: ${{ inputs.source_sha }}` в reusable-workflow; ранее `github.sha`)
+ * и доезжает до клиента через `import.meta.env`.
  *
  * Мутации: убрать `VITE_BUILD_SHA` из workflow → красный; убрать якорь `data-registry-sha` → красный.
  */
@@ -15,7 +16,7 @@ const WORKFLOW = readFileSync(new URL("../../.github/workflows/deploy.yml", impo
 
 describe("Бейдж: SHA сборки из CI", () => {
   it("workflow передаёт sha коммита в сборку", () => {
-    expect(WORKFLOW).toMatch(/VITE_BUILD_SHA:\s*\$\{\{\s*github\.sha\s*\}\}/);
+    expect(WORKFLOW).toMatch(/VITE_BUILD_SHA:\s*\$\{\{\s*(github\.sha|inputs\.source_sha)\s*\}\}/);
   });
 
   it("витрина печатает sha (первые 7 символов) с якорем data-registry-sha", () => {
