@@ -16,7 +16,9 @@ const WORKFLOW = readFileSync(new URL("../../.github/workflows/deploy.yml", impo
 
 describe("Бейдж: SHA сборки из CI", () => {
   it("workflow передаёт sha коммита в сборку", () => {
-    expect(WORKFLOW).toMatch(/VITE_BUILD_SHA:\s*\$\{\{\s*(github\.sha|inputs\.source_sha)\s*\}\}/);
+    // `inputs.source_sha || github.sha` — тот же sha чекаута: reusable-вызов задаёт
+    // source_sha, прямой push в main берёт github.sha; жёстко вшитый sha по-прежнему красный.
+    expect(WORKFLOW).toMatch(/VITE_BUILD_SHA:\s*\$\{\{\s*(github\.sha|inputs\.source_sha(\s*\|\|\s*github\.sha)?)\s*\}\}/);
   });
 
   it("витрина печатает sha (первые 7 символов) с якорем data-registry-sha", () => {
